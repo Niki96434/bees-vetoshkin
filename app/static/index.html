@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ФГИС «Сатурн» — Защита пчёл (MVP)</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <h1>ФГИС «Сатурн»: Превентивная защита пчёл</h1>
+        <p class="subtitle">Демонстрационный интерфейс геооповещения при применении пестицидов (MVP)</p>
+      </div>
+      <nav aria-label="Ссылки API" class="header-links">
+        <a href="/docs" target="_blank" rel="noopener">Swagger UI (/docs)</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+    <div class="tabs">
+      <div class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Роли пользователей">
+        <button type="button" role="tab" id="tab-agronomist" aria-selected="true" focusgroupstart>
+          Агроном (Планы и поля)
+        </button>
+        <button type="button" role="tab" id="tab-beekeeper" aria-selected="false">
+          Пчеловод (Пасеки и оповещения)
+        </button>
+        <button type="button" role="tab" id="tab-inspector" aria-selected="false">
+          Инспектор (Сводка рисков)
+        </button>
+      </div>
+
+      <!-- Панель 1: Агроном -->
+      <section role="tabpanel" id="panel-agronomist" aria-labelledby="tab-agronomist" tabindex="0">
+        <div class="panel-body">
+          <div class="grid-two">
+            <section class="card" aria-labelledby="create-plan-heading">
+              <h2 id="create-plan-heading">Новый черновик плана применения ПАТ</h2>
+              <form id="create-plan-form" aria-labelledby="create-plan-heading">
+                <div class="field">
+                  <label for="plan-place-id">Место применения (поле) <span aria-hidden="true">*</span></label>
+                  <select id="plan-place-id" name="place_id" required></select>
+                </div>
+
+                <div class="field">
+                  <label for="plan-pat-name">Наименование ПАТ <span aria-hidden="true">*</span></label>
+                  <input type="text" id="plan-pat-name" name="pat_name" required maxlength="255" placeholder="Например: Имидаклоприд Супер">
+                </div>
+
+                <fieldset class="field-group">
+                  <legend>Класс опасности для пчёл <span aria-hidden="true">*</span></legend>
+                  <div class="radio-row">
+                    <label class="radio-label"><input type="radio" name="danger_class" value="1" required checked> 1 класс (5.0 км)</label>
+                    <label class="radio-label"><input type="radio" name="danger_class" value="2"> 2 класс (3.0 км)</label>
+                    <label class="radio-label"><input type="radio" name="danger_class" value="3"> 3 класс (1.5 км)</label>
+                  </div>
+                </fieldset>
+
+                <fieldset class="field-group">
+                  <legend>Способ обработки <span aria-hidden="true">*</span></legend>
+                  <div class="radio-row">
+                    <label class="radio-label"><input type="radio" name="application_method" value="GROUND" required checked> Наземный (×1.0)</label>
+                    <label class="radio-label"><input type="radio" name="application_method" value="AERIAL"> Авиация (×1.4)</label>
+                    <label class="radio-label"><input type="radio" name="application_method" value="DRONE"> БПЛА (×1.4)</label>
+                  </div>
+                </fieldset>
+
+                <div class="row-two">
+                  <div class="field">
+                    <label for="plan-start-date">Дата начала <span aria-hidden="true">*</span></label>
+                    <input type="date" id="plan-start-date" name="planned_start_date" required>
+                  </div>
+                  <div class="field">
+                    <label for="plan-end-date">Дата окончания <span aria-hidden="true">*</span></label>
+                    <input type="date" id="plan-end-date" name="planned_end_date" required>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="plan-restriction-days">Срок изоляции пчёл (дней) <span aria-hidden="true">*</span></label>
+                  <input type="number" id="plan-restriction-days" name="flight_restriction_days" min="0" value="4" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Создать черновик</button>
+              </form>
+            </section>
+
+            <section class="card" aria-labelledby="places-heading">
+              <h2 id="places-heading">Поля (кэш ЕФГИС ЗСН)</h2>
+              <div tabindex="0" role="region" aria-labelledby="places-heading" class="table-wrapper">
+                <table class="table-places">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Название</th>
+                      <th>Кадастровый №</th>
+                      <th>Культура</th>
+                    </tr>
+                  </thead>
+                  <tbody id="places-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <section class="card" aria-labelledby="plans-heading">
+            <div class="section-header">
+              <h2 id="plans-heading">Планы применения ПАТ</h2>
+              <search>
+                <form id="filter-plans-form" class="inline-filters">
+                  <label for="filter-plan-status">Статус</label>
+                  <select id="filter-plan-status" name="status">
+                    <option value="">Все</option>
+                    <option value="DRAFT">DRAFT</option>
+                    <option value="ACTUAL">ACTUAL</option>
+                    <option value="COMPLETED">COMPLETED</option>
+                  </select>
+
+                  <label for="filter-plan-danger">Класс</label>
+                  <select id="filter-plan-danger" name="danger_class">
+                    <option value="">Все</option>
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                  </select>
+
+                  <label for="filter-plan-pat">ПАТ</label>
+                  <input type="search" id="filter-plan-pat" name="pat_name" placeholder="Поиск по названию">
+
+                  <button type="submit" class="btn btn-secondary">Применить</button>
+                </form>
+              </search>
+            </div>
+
+            <div tabindex="0" role="region" aria-labelledby="plans-heading" class="table-wrapper">
+              <table class="table-plans">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>ПАТ</th>
+                    <th>Поле</th>
+                    <th>Класс</th>
+                    <th>Способ</th>
+                    <th>Период</th>
+                    <th>Изоляция</th>
+                    <th>Статус</th>
+                    <th>Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="plans-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Панель 2: Пчеловод -->
+      <section role="tabpanel" id="panel-beekeeper" aria-labelledby="tab-beekeeper" hidden="until-found">
+        <div class="panel-body">
+          <div class="grid-two">
+            <section class="card" aria-labelledby="create-apiary-heading">
+              <h2 id="create-apiary-heading">Регистрация пасеки (в т.ч. кочевой)</h2>
+              <form id="create-apiary-form" aria-labelledby="create-apiary-heading">
+                <div class="field">
+                  <label for="apiary-owner">Владелец / хозяйство <span aria-hidden="true">*</span></label>
+                  <input type="text" id="apiary-owner" name="owner_name" required maxlength="255" placeholder="ИП Кочевой А.В.">
+                </div>
+
+                <div class="field">
+                  <label for="apiary-snils">Маска СНИЛС <span aria-hidden="true">*</span></label>
+                  <input type="text" id="apiary-snils" name="owner_snils_mask" required maxlength="32" value="***-***-*** 99">
+                </div>
+
+                <div class="row-two">
+                  <div class="field">
+                    <label for="apiary-lat">Широта (lat) <span aria-hidden="true">*</span></label>
+                    <input type="number" id="apiary-lat" name="latitude" step="0.0001" min="-90" max="90" required value="45.030">
+                  </div>
+                  <div class="field">
+                    <label for="apiary-lon">Долгота (lon) <span aria-hidden="true">*</span></label>
+                    <input type="number" id="apiary-lon" name="longitude" step="0.0001" min="-180" max="180" required value="39.000">
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="apiary-hives">Количество пчелосемей <span aria-hidden="true">*</span></label>
+                  <input type="number" id="apiary-hives" name="hives_count" min="1" required value="25">
+                </div>
+
+                <div class="checkbox-field">
+                  <input type="checkbox" id="apiary-nomadic" name="is_nomadic" checked>
+                  <label for="apiary-nomadic">Кочевая пасека</label>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Зарегистрировать пасеку</button>
+              </form>
+            </section>
+
+            <section class="card" aria-labelledby="apiaries-heading">
+              <div class="section-header">
+                <h2 id="apiaries-heading">Реестр пасек</h2>
+                <search>
+                  <form id="filter-apiaries-form" class="inline-filters">
+                    <label for="filter-apiary-type">Тип</label>
+                    <select id="filter-apiary-type" name="is_nomadic">
+                      <option value="">Все</option>
+                      <option value="true">Кочевые</option>
+                      <option value="false">Стационарные</option>
+                    </select>
+
+                    <label for="filter-apiary-search">Владелец</label>
+                    <input type="search" id="filter-apiary-search" name="search" placeholder="Поиск">
+
+                    <button type="submit" class="btn btn-secondary">Найти</button>
+                  </form>
+                </search>
+              </div>
+
+              <div tabindex="0" role="region" aria-labelledby="apiaries-heading" class="table-wrapper">
+                <table class="table-apiaries">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Владелец</th>
+                      <th>Координаты</th>
+                      <th>Тип</th>
+                      <th>Семьи</th>
+                      <th>Действие</th>
+                    </tr>
+                  </thead>
+                  <tbody id="apiaries-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <section class="card" aria-labelledby="alerts-heading">
+            <div class="section-header">
+              <h2 id="alerts-heading">Журнал предупреждений (RiskAlert)</h2>
+              <button type="button" id="refresh-alerts-btn" class="btn btn-secondary">Обновить</button>
+            </div>
+            <div tabindex="0" role="region" aria-labelledby="alerts-heading" class="table-wrapper">
+              <table class="table-alerts">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>План</th>
+                    <th>Пасека</th>
+                    <th>Буфер (км)</th>
+                    <th>Расстояние (км)</th>
+                    <th>Статус</th>
+                    <th>Сообщение</th>
+                  </tr>
+                </thead>
+                <tbody id="alerts-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Панель 3: Инспектор -->
+      <section role="tabpanel" id="panel-inspector" aria-labelledby="tab-inspector" hidden="until-found">
+        <div class="panel-body">
+          <div class="section-header">
+            <h2>Сводный отчёт о рисках (Инспектор)</h2>
+            <div class="actions-row">
+              <button type="button" id="refresh-summary-btn" class="btn btn-secondary">Обновить отчёт</button>
+              <a href="/api/v1/reports/risk-summary?format=csv" class="btn btn-primary" download="risk-summary.csv">Скачать CSV</a>
+            </div>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric-card">
+              <span class="metric-label">Всего планов</span>
+              <strong class="metric-value" id="metric-total-plans">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="metric-label">Актуальных (ACTUAL)</span>
+              <strong class="metric-value" id="metric-actual-plans">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="metric-label">Всего оповещений</span>
+              <strong class="metric-value" id="metric-total-alerts">0</strong>
+            </div>
+            <div class="metric-card">
+              <span class="metric-label">Затронуто пасек</span>
+              <strong class="metric-value" id="metric-affected-apiaries">0</strong>
+            </div>
+          </div>
+
+          <section class="card" aria-labelledby="threats-heading">
+            <h3 id="threats-heading">Критические угрозы (1 класс опасности / Авиа / БПЛА)</h3>
+            <div tabindex="0" role="region" aria-labelledby="threats-heading" class="table-wrapper">
+              <table class="table-threats">
+                <thead>
+                  <tr>
+                    <th>План</th>
+                    <th>ПАТ</th>
+                    <th>Поле</th>
+                    <th>Класс</th>
+                    <th>Способ</th>
+                    <th>Период</th>
+                    <th>Статус</th>
+                    <th>Пасек в зоне</th>
+                  </tr>
+                </thead>
+                <tbody id="threats-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

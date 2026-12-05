@@ -1,0 +1,2585 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ФГИС «Сатурн» — Модуль превентивной защиты пчёл (MVP)</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            saturn: {
+              sidebar: '#1B4322',
+              green: '#2E9E47',
+              greenHover: '#258239',
+              bg: '#F5F7F5',
+              border: '#E5E7EB'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Leaflet 1.9.4 CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #F5F7F5;
+      color: #1F2937;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 256px;
+      background-color: #1B4322;
+      transition: width 0.2s ease;
+    }
+    .sidebar.collapsed {
+      width: 70px;
+    }
+    .sidebar.collapsed .nav-text,
+    .sidebar.collapsed .logo-text,
+    .sidebar.collapsed .profile-info,
+    .sidebar.collapsed .badge-expanded {
+      display: none;
+    }
+    .sidebar.collapsed .nav-item {
+      justify-content: center;
+      padding-left: 0;
+      padding-right: 0;
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
+
+    /* Pulsing marker for apiaries in risk zone */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.95; }
+      75% { transform: scale(2.3); opacity: 0; }
+      100% { transform: scale(2.3); opacity: 0; }
+    }
+    .apiary-risk-wrap {
+      position: relative;
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .apiary-risk-pulse {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: rgba(220, 38, 38, 0.55);
+      animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    .apiary-risk-dot {
+      position: relative;
+      z-index: 2;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #DC2626;
+      border: 2px solid #FFFFFF;
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.4);
+    }
+    .apiary-stat-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #2563EB;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+    }
+    .apiary-nomadic-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #7C3AED;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+    }
+
+    /* Map container guaranteed sizing */
+    .gis-map-box {
+      width: 100%;
+      height: 480px;
+      min-height: 480px;
+      position: relative;
+      z-index: 1;
+      background: #F6F4EC;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .gis-map-box-sm {
+      width: 100%;
+      height: 390px;
+      min-height: 390px;
+      position: relative;
+      z-index: 1;
+      background: #F6F4EC;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    /* Leaflet z-index layering so modals/drawers stay on top */
+    .leaflet-pane { z-index: 10 !important; }
+    .leaflet-top, .leaflet-bottom { z-index: 15 !important; }
+    .leaflet-control-attribution { display: none !important; }
+
+    .input-error {
+      border-color: #DC2626 !important;
+      background-color: #FEF2F2 !important;
+    }
+  </style>
+</head>
+<body class="flex min-h-screen">
+
+  <!-- ==================== LEFT SIDEBAR (ФГИС «Сатурн») ==================== -->
+  <aside id="sidebar" class="sidebar fixed inset-y-0 left-0 z-30 flex flex-col text-white select-none shadow-lg">
+    <!-- Collapse Toggle -->
+    <button onclick="toggleSidebar()" title="Свернуть/развернуть меню"
+      class="absolute -right-3 top-4 w-6 h-6 rounded-full bg-[#1B4322] border border-white/30 text-white flex items-center justify-center text-xs hover:bg-[#255A2E] shadow cursor-pointer z-40">
+      <span id="sidebarToggleIcon">«</span>
+    </button>
+
+    <!-- Logo: Planet with ring & sprout -->
+    <div class="flex items-center gap-3 px-4 py-4 border-b border-white/10">
+      <div class="w-10 h-10 flex-shrink-0 flex items-center justify-center">
+        <svg viewBox="0 0 44 44" class="w-10 h-10" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="22" cy="23" r="10" stroke="white" stroke-width="2" fill="rgba(46,158,71,0.30)"/>
+          <ellipse cx="22" cy="23" rx="18" ry="5.5" transform="rotate(-20 22 23)" stroke="white" stroke-width="2"/>
+          <path d="M22 13V7M22 10C22 7 25 5 28 5C28 8 25.5 10 22 10ZM22 11C22 8.5 19.5 7 17 7C17 9.5 19 11 22 11Z" stroke="#A7F3D0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="logo-text leading-tight">
+        <div class="text-[10px] uppercase tracking-widest text-emerald-200/85 font-semibold">ФГИС</div>
+        <div class="text-lg font-bold tracking-tight text-white -mt-0.5">сатурн</div>
+      </div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="flex-1 overflow-y-auto px-2.5 py-3 space-y-1 text-[13.5px]">
+      <button onclick="navigate('places')" data-nav="places"
+        class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-white/90 hover:bg-white/10 transition text-left">
+        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+        </svg>
+        <span class="nav-text truncate">Места применения</span>
+      </button>
+
+      <button onclick="navigate('plans')" data-nav="plans"
+        class="nav-item w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-md text-white/90 hover:bg-white/10 transition text-left">
+        <div class="flex items-center gap-3 min-w-0">
+          <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+          </svg>
+          <span class="nav-text truncate">План применения</span>
+        </div>
+        <span id="badgePlans" class="badge-expanded bg-white/15 text-white text-[11px] font-semibold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">0</span>
+      </button>
+
+      <div class="border-t border-white/10 my-2"></div>
+
+      <button onclick="navigate('apiaries')" data-nav="apiaries"
+        class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-white/90 hover:bg-white/10 transition text-left">
+        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 2L4 7v10l8 5 8-5V7l-8-5z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 22V12m0 0L4 7m8 5l8-5"/>
+        </svg>
+        <span class="nav-text truncate">Пасеки (ВетИС + кочевые)</span>
+      </button>
+
+      <button onclick="navigate('alerts')" data-nav="alerts"
+        class="nav-item w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-md text-white/90 hover:bg-white/10 transition text-left">
+        <div class="flex items-center gap-3 min-w-0">
+          <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+          </svg>
+          <span class="nav-text truncate">Уведомления</span>
+        </div>
+        <span id="badgeAlerts" class="badge-expanded bg-[#2E9E47] text-white text-[11px] font-semibold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">0</span>
+      </button>
+
+      <button onclick="navigate('reports')" data-nav="reports"
+        class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-white/90 hover:bg-white/10 transition text-left">
+        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+        <span class="nav-text truncate">Отчеты и риски</span>
+      </button>
+    </nav>
+
+    <!-- Bottom User Profile & Role Switcher -->
+    <div class="relative border-t border-white/15 p-3">
+      <button onclick="toggleRoleMenu()" class="w-full flex items-center gap-2.5 p-1.5 rounded-md hover:bg-white/10 transition text-left">
+        <div id="profileAvatar" class="w-9 h-9 rounded-full bg-[#A7E3B5] text-[#1B4322] font-bold text-xs flex items-center justify-center flex-shrink-0">СП</div>
+        <div class="profile-info min-w-0 flex-1">
+          <div id="profileOrg" class="text-xs font-semibold text-white truncate">ООО «СПУТНИК»</div>
+          <div id="profileName" class="text-[11px] text-white/75 truncate">И. И. Иванов</div>
+          <div id="profileRoleTag" class="text-[10px] text-[#A7E3B5] font-medium truncate">Агроном / ХС ▾</div>
+        </div>
+      </button>
+
+      <div id="roleMenu" class="hidden absolute bottom-16 left-2.5 right-2.5 bg-white text-gray-800 rounded-lg shadow-xl border border-gray-200 p-1.5 z-50">
+        <div class="px-2.5 py-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-wider">Переключить роль (демо)</div>
+        <button onclick="switchRole('AGRONOMIST')" class="w-full text-left px-2.5 py-2 rounded hover:bg-green-50 flex items-center gap-2 text-xs">
+          <span class="w-6 h-6 rounded-full bg-green-100 text-green-800 font-bold flex items-center justify-center text-[10px]">СП</span>
+          <div>
+            <div class="font-semibold text-gray-900">Агроном / ХС</div>
+            <div class="text-[11px] text-gray-500">ООО «СПУТНИК» • И. И. Иванов</div>
+          </div>
+        </button>
+        <button onclick="switchRole('BEEKEEPER')" class="w-full text-left px-2.5 py-2 rounded hover:bg-purple-50 flex items-center gap-2 text-xs">
+          <span class="w-6 h-6 rounded-full bg-purple-100 text-purple-800 font-bold flex items-center justify-center text-[10px]">ПЧ</span>
+          <div>
+            <div class="font-semibold text-gray-900">Пчеловод (ЛПХ)</div>
+            <div class="text-[11px] text-gray-500">Пасека ЛПХ • А. В. Петров</div>
+          </div>
+        </button>
+        <button onclick="switchRole('INSPECTOR')" class="w-full text-left px-2.5 py-2 rounded hover:bg-blue-50 flex items-center gap-2 text-xs">
+          <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-800 font-bold flex items-center justify-center text-[10px]">ИН</span>
+          <div>
+            <div class="font-semibold text-gray-900">Инспектор Россельхознадзора</div>
+            <div class="text-[11px] text-gray-500">ТУ РСХН • Е. С. Смирнова</div>
+          </div>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <div id="mainWrapper" class="flex-1 flex flex-col min-w-0 transition-all duration-200" style="margin-left: 256px;">
+    <!-- Top Header -->
+    <header class="bg-white border-b border-gray-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-3 flex-wrap">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          Учебный MVP-прототип • Все данные являются демонстрационными
+        </span>
+        <button id="apiStatusBadge" onclick="openApiConfigModal()" title="Настроить подключение к FastAPI"
+          class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium hover:bg-amber-100 transition cursor-pointer">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          API: проверка...
+        </button>
+        <span id="roleContextHint" class="text-gray-500"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="syncFromBackend(true)" class="px-2.5 py-1 rounded border border-gray-300 text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition flex items-center gap-1.5">
+          ↻ Обновить с API
+        </button>
+        <button onclick="confirmResetDemo()" class="px-2.5 py-1 rounded border border-gray-300 text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          Сбросить демо-данные
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Dynamic View -->
+    <main id="appContent" class="flex-1 p-6 max-w-full"></main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-gray-200 px-6 py-2.5 text-[11px] text-gray-400 flex flex-wrap justify-between gap-2">
+      <span>ФГИС «Сатурн» • Модуль превентивной защиты пчёл (Учебный MVP-прототип)</span>
+      <span>Все данные являются демонстрационными • Интеграции ЕФГИС ЗСН / ВетИС / ЕПГУ эмулируются локально</span>
+    </footer>
+  </div>
+
+  <!-- ==================== RIGHT FILTER DRAWER ==================== -->
+  <div id="filterOverlay" onclick="closeFilterDrawer()" class="hidden fixed inset-0 bg-black/30 z-40"></div>
+  <aside id="filterDrawer" class="hidden fixed inset-y-0 right-0 w-full max-w-sm bg-white shadow-2xl z-50 flex flex-col border-l border-gray-200">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+      <h3 class="text-base font-semibold text-gray-900">Фильтры</h3>
+      <button onclick="closeFilterDrawer()" class="text-gray-400 hover:text-gray-700 p-1">✕</button>
+    </div>
+    <div id="filterDrawerBody" class="flex-1 overflow-y-auto p-5 space-y-4"></div>
+    <div class="px-5 py-3.5 border-t border-gray-200 flex items-center justify-end gap-2.5 bg-gray-50">
+      <button onclick="resetFilters()" class="px-4 py-2 rounded-md border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50">Сбросить всё</button>
+      <button onclick="applyFiltersFromDrawer()" class="px-4 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white text-sm font-medium">Применить</button>
+    </div>
+  </aside>
+
+  <!-- ==================== MODAL ROOT ==================== -->
+  <div id="modalRoot" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45">
+    <div id="modalDialog" class="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-gray-200"></div>
+  </div>
+
+  <!-- ==================== TOAST CONTAINER ==================== -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-[60] space-y-2 max-w-md"></div>
+
+  <script>
+    // =========================================================================
+    // 1. CONSTANTS, ROLES & SEED DATA (Краснодарский край ~ 45.04, 38.98)
+    // =========================================================================
+    const STORAGE_KEY = 'fgis_saturn_bees_mvp_v3';
+    const API_URL_STORAGE_KEY = 'fgis_saturn_api_base_url';
+
+    const ROLES = {
+      AGRONOMIST: {
+        id: 'AGRONOMIST', initials: 'СП', org: 'ООО «СПУТНИК»', name: 'И. И. Иванов',
+        label: 'Агроном / ХС',
+        hint: 'Режим ХС: создание, редактирование и публикация планов применения ПАТ.'
+      },
+      BEEKEEPER: {
+        id: 'BEEKEEPER', initials: 'ПЧ', org: 'Пасека ЛПХ', name: 'А. В. Петров',
+        label: 'Пчеловод (ЛПХ)',
+        hint: 'Режим ЛПХ: регистрация кочевой пасеки и просмотр уведомлений ЕПГУ.'
+      },
+      INSPECTOR: {
+        id: 'INSPECTOR', initials: 'ИН', org: 'ТУ Россельхознадзора', name: 'Е. С. Смирнова',
+        label: 'Инспектор Россельхознадзора',
+        hint: 'Режим надзора: сводная ГИС-карта региона, контроль 1 класса и экспорт CSV.'
+      }
+    };
+
+    const METHOD_LABELS = {
+      GROUND: 'Наземное опрыскивание',
+      AERIAL: 'Авиаобработка',
+      DRONE: 'Обработка БПЛА'
+    };
+
+    const STATUS_LABELS = {
+      DRAFT: 'ЧЕРНОВИК',
+      ACTUAL: 'АКТУАЛЬНО',
+      COMPLETED: 'ИСПОЛНЕНО'
+    };
+
+    function addDaysISO(offset) {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return d.toISOString().split('T')[0];
+    }
+
+    // Parse WKT "POLYGON((lon lat, lon lat, ...))" -> Leaflet [[lat, lon], ...]
+    function parseWktPolygon(wkt) {
+      if (!wkt || typeof wkt !== 'string') return [];
+      const match = wkt.match(/POLYGON\s*\(\(\s*([^)]+)\s*\)\)/i);
+      if (!match) return [];
+      return match[1].split(',').map(pair => {
+        const parts = pair.trim().split(/\s+/).map(Number);
+        if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+          return [parts[1], parts[0]]; // [lat, lon]
+        }
+        return null;
+      }).filter(Boolean);
+    }
+
+    function createSeedData() {
+      const places = [
+        {
+          id: 101,
+          name: 'Поле №1 «Кубанское Северное»',
+          cadastral_number: '23:43:0102001:14',
+          crop: 'Рапс озимый',
+          area_ha: 148.5,
+          polygon_wkt: 'POLYGON((38.940 45.060, 38.965 45.060, 38.965 45.074, 38.940 45.074, 38.940 45.060))',
+          status: 'АКТУАЛЬНО'
+        },
+        {
+          id: 102,
+          name: 'Поле №2 «Прикубанское»',
+          cadastral_number: '23:43:0104012:38',
+          crop: 'Подсолнечник',
+          area_ha: 112.0,
+          polygon_wkt: 'POLYGON((38.995 45.015, 39.020 45.015, 39.020 45.028, 38.995 45.028, 38.995 45.015))',
+          status: 'АКТУАЛЬНО'
+        },
+        {
+          id: 103,
+          name: 'Поле №3 «Южный массив»',
+          cadastral_number: '23:43:0108005:09',
+          crop: 'Пшеница озимая',
+          area_ha: 205.3,
+          polygon_wkt: 'POLYGON((38.890 44.995, 38.918 44.995, 38.918 45.010, 38.890 45.010, 38.890 44.995))',
+          status: 'АКТУАЛЬНО'
+        }
+      ];
+
+      const apiaries = [
+        {
+          id: 201,
+          owner_name: 'Петров Алексей Викторович (ЛПХ)',
+          owner_snils_mask: '***-***-123 45',
+          latitude: 45.085,
+          longitude: 38.952,
+          is_nomadic: false,
+          hives_count: 45,
+          source: 'ВетИС «Цербер»'
+        },
+        {
+          id: 202,
+          owner_name: 'Сидорова Мария Николаевна (КФХ)',
+          owner_snils_mask: '***-***-482 19',
+          latitude: 45.035,
+          longitude: 38.975,
+          is_nomadic: false,
+          hives_count: 68,
+          source: 'ВетИС «Хорриот»'
+        },
+        {
+          id: 203,
+          owner_name: 'Козлов Дмитрий Сергеевич (Кочевая)',
+          owner_snils_mask: '***-***-771 04',
+          latitude: 45.070,
+          longitude: 39.040,
+          is_nomadic: true,
+          hives_count: 34,
+          source: 'Кочевая (ЛПХ)'
+        },
+        {
+          id: 204,
+          owner_name: 'Волков Иван Петрович (ЛПХ)',
+          owner_snils_mask: '***-***-905 61',
+          latitude: 44.985,
+          longitude: 39.010,
+          is_nomadic: false,
+          hives_count: 28,
+          source: 'ВетИС «Цербер»'
+        },
+        {
+          id: 205,
+          owner_name: 'Морозов Сергей Андреевич (Кочевая)',
+          owner_snils_mask: '***-***-334 88',
+          latitude: 44.950,
+          longitude: 38.860,
+          is_nomadic: true,
+          hives_count: 52,
+          source: 'Кочевая (ЛПХ)'
+        }
+      ];
+
+      const plans = [
+        {
+          id: 1,
+          code: '1108169',
+          place_id: 102,
+          pat_name: 'Би-58 Новый (КЭ)',
+          danger_class: 1,
+          application_method: 'AERIAL',
+          planned_start_date: addDaysISO(6),
+          planned_end_date: addDaysISO(8),
+          flight_restriction_days: 5,
+          status: 'ACTUAL'
+        },
+        {
+          id: 2,
+          code: '1108201',
+          place_id: 101,
+          pat_name: 'Каратэ Зеон',
+          danger_class: 1,
+          application_method: 'GROUND',
+          planned_start_date: addDaysISO(10),
+          planned_end_date: addDaysISO(12),
+          flight_restriction_days: 4,
+          status: 'DRAFT'
+        },
+        {
+          id: 3,
+          code: '1108215',
+          place_id: 103,
+          pat_name: 'Аваксс',
+          danger_class: 3,
+          application_method: 'GROUND',
+          planned_start_date: addDaysISO(3),
+          planned_end_date: addDaysISO(4),
+          flight_restriction_days: 1,
+          status: 'DRAFT'
+        },
+        {
+          id: 4,
+          code: '1108104',
+          place_id: 101,
+          pat_name: 'Плантенол',
+          danger_class: 2,
+          application_method: 'GROUND',
+          planned_start_date: addDaysISO(-12),
+          planned_end_date: addDaysISO(-10),
+          flight_restriction_days: 2,
+          status: 'COMPLETED'
+        }
+      ];
+
+      const alerts = [];
+      let alertId = 5001;
+      const actualPlan = plans[0];
+      const place2 = places.find(p => p.id === actualPlan.place_id);
+      const poly2 = parseWktPolygon(place2.polygon_wkt);
+      const rad = calculateBufferRadius(actualPlan.danger_class, actualPlan.application_method);
+
+      apiaries.forEach(ap => {
+        const dist = minDistancePointToPolygonKm(ap.latitude, ap.longitude, poly2);
+        if (dist <= rad) {
+          alerts.push({
+            id: alertId++,
+            plan_id: actualPlan.id,
+            apiary_id: ap.id,
+            buffer_radius_km: rad,
+            distance_km: Number(dist.toFixed(2)),
+            message: buildAlertMessage(actualPlan, place2, dist, rad),
+            status: 'SENT',
+            created_at: new Date(Date.now() - 3600 * 1000 * 4).toISOString()
+          });
+        }
+      });
+
+      return {
+        places, apiaries, plans, alerts,
+        nextIds: { place: 104, apiary: 206, plan: 5, planCode: 1108250, alert: alertId }
+      };
+    }
+
+    // =========================================================================
+    // 2. GEO-ANALYTICS ENGINE (Метрическая проекция по центроиду поля)
+    // =========================================================================
+    function calculateBufferRadius(dangerClass, method) {
+      const base = { 1: 5.0, 2: 3.0, 3: 1.5 }[Number(dangerClass)] || 1.5;
+      const mult = (method === 'AERIAL' || method === 'DRONE') ? 1.4 : 1.0;
+      return Number((base * mult).toFixed(2));
+    }
+
+    function getPolygonCentroid(coords) {
+      if (!coords || !coords.length) return [45.04, 38.98];
+      let lat = 0, lon = 0;
+      const n = (coords.length > 1 && coords[0][0] === coords[coords.length - 1][0] && coords[0][1] === coords[coords.length - 1][1])
+        ? coords.length - 1 : coords.length;
+      for (let i = 0; i < n; i++) { lat += coords[i][0]; lon += coords[i][1]; }
+      return [lat / n, lon / n];
+    }
+
+    function projectToLocalKm(lat, lon, refLat, refLon) {
+      const kmLat = 111.32;
+      const kmLon = 111.32 * Math.cos(refLat * Math.PI / 180);
+      return { x: (lon - refLon) * kmLon, y: (lat - refLat) * kmLat };
+    }
+
+    function isPointInPolygon(px, py, pts) {
+      let inside = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+        const intersect = ((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-12) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function distPointToSegment(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1, dy = y2 - y1;
+      if (dx === 0 && dy === 0) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    function minDistancePointToPolygonKm(lat, lon, polygonCoords) {
+      if (!polygonCoords || polygonCoords.length < 3) return 999;
+      const [refLat, refLon] = getPolygonCentroid(polygonCoords);
+      const pt = projectToLocalKm(lat, lon, refLat, refLon);
+      const pts = polygonCoords.map(c => projectToLocalKm(c[0], c[1], refLat, refLon));
+      if (isPointInPolygon(pt.x, pt.y, pts)) return 0.0;
+      let minD = Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const d = distPointToSegment(pt.x, pt.y, a.x, a.y, b.x, b.y);
+        if (d < minD) minD = d;
+      }
+      return minD;
+    }
+
+    function buildAlertMessage(plan, place, distKm, radKm) {
+      return `ВНИМАНИЕ! Запланирована обработка поля «${place.name}» (${place.crop}) препаратом «${plan.pat_name}» (${plan.danger_class} класс опасности, ${METHOD_LABELS[plan.application_method]}). Период: ${formatDateRu(plan.planned_start_date)} – ${formatDateRu(plan.planned_end_date)}. Ваша пасека находится в ${distKm.toFixed(2)} км (буфер ${radKm} км). Необходима изоляция пчёл на ${plan.flight_restriction_days} дн.`;
+    }
+
+    // =========================================================================
+    // 3. STATE, API CLIENT (FastAPI / sdd.md) & LOCAL FALLBACK STORAGE
+    // =========================================================================
+    function detectDefaultApiUrl() {
+      const saved = localStorage.getItem(API_URL_STORAGE_KEY);
+      if (saved !== null) return saved;
+      if (window.location.protocol.startsWith('http') && !window.location.hostname.includes('googleusercontent')) {
+        return '';
+      }
+      return 'http://127.0.0.1:8000';
+    }
+
+    const apiState = {
+      baseUrl: detectDefaultApiUrl(),
+      mode: 'demo', // 'api' | 'demo'
+      riskSummary: null
+    };
+
+    const maps = { report: null, detail: null, place: null };
+    let regionalMapCtx = null;
+
+    let state = {
+      view: 'plans',
+      detailType: null,
+      detailId: null,
+      role: 'AGRONOMIST',
+      sidebarCollapsed: false,
+      viewMode: 'table',
+      planTab: 'ALL',
+      apiaryTab: 'ALL',
+      search: '',
+      filters: { danger_class: '', method: '', place_id: '' },
+      sort: { field: 'code', dir: 'desc' },
+      page: 1,
+      pageSize: 10,
+      mapLayerVis: {
+        fields: true,
+        actualBuffers: true,
+        draftBuffers: true,
+        apiaries: true
+      },
+      regionalBasemap: 'local',
+      forceSvgMap: false
+    };
+
+    function loadDB() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.places && parsed.plans && parsed.apiaries && parsed.alerts) return parsed;
+        }
+      } catch (e) {}
+      const seed = createSeedData();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+      return seed;
+    }
+
+    let db = loadDB();
+
+    function saveDB() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      updateSidebarBadges();
+    }
+
+    function normalizePlace(p) {
+      return { ...p, area_ha: p.area_ha ?? '—', status: p.status || 'АКТУАЛЬНО' };
+    }
+
+    function normalizePlan(p) {
+      return {
+        ...p,
+        code: p.code ? String(p.code) : String(1108000 + Number(p.id || 0)),
+        danger_class: Number(p.danger_class),
+        flight_restriction_days: Number(p.flight_restriction_days ?? 1)
+      };
+    }
+
+    function normalizeApiary(a) {
+      return {
+        ...a,
+        latitude: Number(a.latitude),
+        longitude: Number(a.longitude),
+        hives_count: Number(a.hives_count || 0),
+        is_nomadic: Boolean(a.is_nomadic),
+        source: a.source || (a.is_nomadic ? 'Кочевая (ЛПХ)' : 'ВетИС «Цербер»')
+      };
+    }
+
+    function normalizeAlert(al) {
+      return {
+        ...al,
+        buffer_radius_km: Number(al.buffer_radius_km || 0),
+        distance_km: Number(al.distance_km || 0)
+      };
+    }
+
+    async function apiRequest(path, options = {}) {
+      const base = apiState.baseUrl.replace(/\/+$/, '');
+      const url = `${base}${path}`;
+      const fetchOpts = {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options
+      };
+      const res = await fetch(url, fetchOpts);
+      if (res.status === 204) return null;
+
+      let data = null;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        data = await res.json();
+      } else {
+        data = await res.text();
+      }
+
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        if (data && typeof data === 'object') {
+          if (typeof data.detail === 'string') msg = data.detail;
+          else if (Array.isArray(data.detail)) msg = data.detail.map(e => `${(e.loc || []).slice(-1)[0] || 'поле'}: ${e.msg}`).join('; ');
+        }
+        const err = new Error(msg);
+        err.status = res.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+
+    function updateApiBadge() {
+      const badge = document.getElementById('apiStatusBadge');
+      if (!badge) return;
+      if (apiState.mode === 'api') {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-medium hover:bg-blue-100 transition cursor-pointer';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span> FastAPI: ${apiState.baseUrl || 'same-origin'}`;
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium hover:bg-amber-100 transition cursor-pointer';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Локальный fallback (API недоступен)`;
+      }
+    }
+
+    async function syncFromBackend(showFeedback = false) {
+      try {
+        const [places, plans, apiaries, alerts] = await Promise.all([
+          apiRequest('/api/v1/places'),
+          apiRequest('/api/v1/plans'),
+          apiRequest('/api/v1/apiaries'),
+          apiRequest('/api/v1/alerts')
+        ]);
+
+        let summary = null;
+        try {
+          summary = await apiRequest('/api/v1/reports/risk-summary');
+        } catch (e) {}
+
+        apiState.mode = 'api';
+        apiState.riskSummary = summary;
+        db.places = (Array.isArray(places) ? places : []).map(normalizePlace);
+        db.plans = (Array.isArray(plans) ? plans : []).map(normalizePlan);
+        db.apiaries = (Array.isArray(apiaries) ? apiaries : []).map(normalizeApiary);
+        db.alerts = (Array.isArray(alerts) ? alerts : []).map(normalizeAlert);
+
+        updateApiBadge();
+        updateSidebarBadges();
+        render();
+        if (showFeedback) showToast('Данные успешно синхронизированы с FastAPI', 'success');
+        return true;
+      } catch (err) {
+        apiState.mode = 'demo';
+        apiState.riskSummary = null;
+        updateApiBadge();
+        if (showFeedback) {
+          showToast(`Бэкенд недоступен (${apiState.baseUrl || 'same-origin'}). Включён локальный режим.`, 'info');
+        }
+        return false;
+      }
+    }
+
+    function openApiConfigModal() {
+      openModal(`
+        <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+          <h3 class="text-base font-semibold text-gray-900">Подключение к FastAPI Backend</h3>
+          <button onclick="closeModal()" class="text-gray-400 hover:text-gray-700">✕</button>
+        </div>
+        <form onsubmit="saveApiConfig(event)" class="p-5 space-y-4 text-sm">
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1">Базовый URL бэкенда (оставьте пустым для same-origin)</label>
+            <input name="api_url" value="${apiState.baseUrl}" placeholder="http://127.0.0.1:8000" class="w-full px-3 py-2 border border-gray-300 rounded-md font-mono text-xs" />
+            <p class="text-[11px] text-gray-500 mt-1.5">
+              Убедитесь, что в FastAPI включён <code>CORSMiddleware</code> (или этот HTML отдаётся через <code>StaticFiles</code>).
+              Используются эндпоинты <code>/api/v1/places</code>, <code>/api/v1/plans</code>, <code>/api/v1/apiaries</code>, <code>/api/v1/alerts</code>, <code>/api/v1/reports/risk-summary</code>.
+            </p>
+          </div>
+          <div class="pt-3 border-t border-gray-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-md border border-gray-300">Отменить</button>
+            <button type="submit" class="px-4 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white font-medium">Сохранить и подключиться</button>
+          </div>
+        </form>
+      `);
+    }
+
+    async function saveApiConfig(e) {
+      e.preventDefault();
+      const val = new FormData(e.target).get('api_url').trim().replace(/\/+$/, '');
+      apiState.baseUrl = val;
+      localStorage.setItem(API_URL_STORAGE_KEY, val);
+      closeModal();
+      await syncFromBackend(true);
+    }
+
+    // =========================================================================
+    // 4. FORMATTING, BADGES & MODALS
+    // =========================================================================
+    function formatDateRu(iso) {
+      if (!iso) return '—';
+      const p = iso.split('T')[0].split('-');
+      return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : iso;
+    }
+
+    function formatDateTimeRu(iso) {
+      if (!iso) return '—';
+      return new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function daysUntil(isoDate) {
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const target = new Date(isoDate + 'T00:00:00');
+      return Math.ceil((target - today) / (1000 * 60 * 60 * 24));
+    }
+
+    function statusBadgeHTML(status) {
+      const styles = {
+        DRAFT: 'bg-[#EDE9FE] text-[#6D28D9]',
+        ACTUAL: 'bg-[#E6F4EA] text-[#1E7E34]',
+        COMPLETED: 'bg-[#E5E7EB] text-[#374151]'
+      };
+      return `<span class="inline-flex items-center px-2.5 py-0.5 rounded text-[11px] font-semibold tracking-wide ${styles[status] || styles.DRAFT}">${STATUS_LABELS[status] || status}</span>`;
+    }
+
+    function dangerBadgeHTML(cls) {
+      const styles = {
+        1: 'bg-[#FEE2E2] text-[#B91C1C] border border-red-200',
+        2: 'bg-[#FFEDD5] text-[#C2410C] border border-orange-200',
+        3: 'bg-[#FEF9C3] text-[#A16207] border border-yellow-300'
+      };
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${styles[cls] || styles[3]}">${cls} класс</span>`;
+    }
+
+    function showToast(msg, type = 'success') {
+      const c = document.getElementById('toastContainer');
+      const cls = type === 'error' ? 'bg-red-700' : type === 'info' ? 'bg-gray-800' : 'bg-[#1B4322]';
+      const el = document.createElement('div');
+      el.className = `${cls} text-white px-4 py-3 rounded-lg shadow-lg text-sm flex items-center gap-3`;
+      el.innerHTML = `<span class="flex-1">${msg}</span><button onclick="this.parentElement.remove()" class="opacity-75 hover:opacity-100 text-xs">✕</button>`;
+      c.appendChild(el);
+      setTimeout(() => el.remove(), 5000);
+    }
+
+    function openModal(html) {
+      const root = document.getElementById('modalRoot');
+      const dialog = document.getElementById('modalDialog');
+      dialog.innerHTML = html;
+      root.classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modalRoot').classList.add('hidden');
+    }
+
+    function showFieldError(form, fieldName, message) {
+      const input = form.querySelector(`[name="${fieldName}"]`);
+      const err = form.querySelector(`[data-err="${fieldName}"]`);
+      if (input) input.classList.add('input-error');
+      if (err) {
+        err.textContent = message;
+        err.classList.remove('hidden');
+      }
+    }
+
+    function showRuleErrorModal(title, subtitle, bodyText) {
+      openModal(`
+        <div class="p-6">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center flex-shrink-0 font-bold text-lg">!</div>
+            <div class="flex-1">
+              <h3 class="text-base font-bold text-gray-900">${title}</h3>
+              <div class="text-xs text-gray-500 mt-0.5">${subtitle}</div>
+              <p class="text-sm text-gray-700 mt-3 leading-relaxed">${bodyText}</p>
+            </div>
+          </div>
+          <div class="mt-5 flex justify-end">
+            <button onclick="closeModal()" class="px-5 py-2 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-sm font-medium text-gray-800">Понятно</button>
+          </div>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // 5. NAVIGATION & LIFECYCLE
+    // =========================================================================
+    function destroyAllMaps() {
+      ['report', 'detail', 'place'].forEach(k => {
+        if (maps[k]) {
+          try { maps[k].remove(); } catch (e) {}
+          maps[k] = null;
+        }
+      });
+      regionalMapCtx = null;
+    }
+
+    function toggleSidebar() {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      document.getElementById('sidebar').classList.toggle('collapsed', state.sidebarCollapsed);
+      document.getElementById('mainWrapper').style.marginLeft = state.sidebarCollapsed ? '70px' : '256px';
+      document.getElementById('sidebarToggleIcon').textContent = state.sidebarCollapsed ? '»' : '«';
+      setTimeout(() => {
+        Object.values(maps).forEach(m => { if (m) m.invalidateSize(true); });
+      }, 260);
+    }
+
+    function toggleRoleMenu() {
+      document.getElementById('roleMenu').classList.toggle('hidden');
+    }
+
+    function switchRole(roleKey) {
+      state.role = roleKey;
+      const r = ROLES[roleKey];
+      document.getElementById('profileAvatar').textContent = r.initials;
+      document.getElementById('profileOrg').textContent = r.org;
+      document.getElementById('profileName').textContent = r.name;
+      document.getElementById('profileRoleTag').textContent = `${r.label} ▾`;
+      document.getElementById('roleContextHint').textContent = r.hint;
+      document.getElementById('roleMenu').classList.add('hidden');
+      showToast(`Роль переключена: ${r.label}`, 'info');
+      render();
+    }
+
+    function navigate(view) {
+      state.view = view;
+      state.detailType = null;
+      state.detailId = null;
+      state.search = '';
+      state.page = 1;
+      state.filters = { danger_class: '', method: '', place_id: '' };
+      render();
+    }
+
+    function openDetail(type, id) {
+      state.detailType = type;
+      state.detailId = id;
+      render();
+    }
+
+    function updateSidebarBadges() {
+      const bp = document.getElementById('badgePlans');
+      const ba = document.getElementById('badgeAlerts');
+      if (bp) bp.textContent = db.plans.length;
+      if (ba) ba.textContent = db.alerts.length;
+    }
+
+    function highlightNav() {
+      document.querySelectorAll('[data-nav]').forEach(btn => {
+        const active = btn.getAttribute('data-nav') === state.view;
+        btn.style.backgroundColor = active ? 'rgba(255,255,255,0.16)' : '';
+        btn.classList.toggle('font-semibold', active);
+      });
+    }
+
+    function render() {
+      destroyAllMaps();
+      highlightNav();
+      updateSidebarBadges();
+
+      const c = document.getElementById('appContent');
+      if (state.detailType === 'plan') renderPlanDetail(c, state.detailId);
+      else if (state.detailType === 'place') renderPlaceDetail(c, state.detailId);
+      else if (state.view === 'plans') renderPlansRegistry(c);
+      else if (state.view === 'places') renderPlacesRegistry(c);
+      else if (state.view === 'apiaries') renderApiariesRegistry(c);
+      else if (state.view === 'alerts') renderAlertsRegistry(c);
+      else if (state.view === 'reports') renderReportsView(c);
+    }
+
+    // =========================================================================
+    // 6. ЛОКАЛЬНАЯ ПРОЦЕДУРНАЯ ГИС-ПОДЛОЖКА (0 внешних запросов, БЕЗ 403)
+    // =========================================================================
+    function createLocalGisLayer() {
+      const LocalGisGrid = L.GridLayer.extend({
+        createTile: function (coords) {
+          const tile = document.createElement('canvas');
+          const size = this.getTileSize();
+          tile.width = size.x;
+          tile.height = size.y;
+          const ctx = tile.getContext('2d');
+
+          ctx.fillStyle = '#F6F4EC';
+          ctx.fillRect(0, 0, size.x, size.y);
+
+          const n = Math.pow(2, coords.z);
+          const tileLonW = (coords.x / n) * 360 - 180;
+          const tileLonE = ((coords.x + 1) / n) * 360 - 180;
+          const latRadN = Math.atan(Math.sinh(Math.PI * (1 - (2 * coords.y) / n)));
+          const latRadS = Math.atan(Math.sinh(Math.PI * (1 - (2 * (coords.y + 1)) / n)));
+          const tileLatN = (latRadN * 180) / Math.PI;
+          const tileLatS = (latRadS * 180) / Math.PI;
+
+          const toPx = (lat, lon) => ({
+            x: ((lon - tileLonW) / (tileLonE - tileLonW)) * size.x,
+            y: ((tileLatN - lat) / (tileLatN - tileLatS)) * size.y
+          });
+
+          ctx.fillStyle = '#EFECE0';
+          ctx.fillRect(12, 16, 94, 70);
+          ctx.fillRect(138, 128, 96, 82);
+          ctx.fillStyle = '#E8F0E2';
+          ctx.fillRect(142, 20, 84, 64);
+          ctx.fillRect(22, 148, 86, 74);
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(0.5, 0.5, size.x - 1, size.y - 1);
+
+          const riverPts = [
+            [45.015, 38.80], [45.005, 38.88], [44.992, 38.95],
+            [44.982, 39.02], [44.995, 39.09], [45.010, 39.16]
+          ];
+          ctx.beginPath();
+          riverPts.forEach((p, idx) => {
+            const pt = toPx(p[0], p[1]);
+            if (idx === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          });
+          ctx.strokeStyle = '#B9DCF4';
+          ctx.lineWidth = Math.max(4, coords.z - 5);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+
+          const roads = [
+            [[45.14, 38.98], [45.06, 38.985], [44.98, 39.00], [44.90, 39.02]],
+            [[45.04, 38.82], [45.038, 38.96], [45.045, 39.12]]
+          ];
+          roads.forEach(r => {
+            ctx.beginPath();
+            r.forEach((p, idx) => {
+              const pt = toPx(p[0], p[1]);
+              if (idx === 0) ctx.moveTo(pt.x, pt.y);
+              else ctx.lineTo(pt.x, pt.y);
+            });
+            ctx.strokeStyle = '#E6CFA8';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          });
+
+          const towns = [
+            { name: 'Краснодар', lat: 45.0355, lon: 38.9753 },
+            { name: 'ст. Елизаветинская', lat: 45.042, lon: 38.820 },
+            { name: 'ст. Динская', lat: 45.215, lon: 39.225 },
+            { name: 'п. Южный', lat: 45.105, lon: 39.005 },
+            { name: 'Яблоновский', lat: 44.988, lon: 38.942 }
+          ];
+          ctx.font = '600 10px Inter, sans-serif';
+          towns.forEach(t => {
+            const pt = toPx(t.lat, t.lon);
+            if (pt.x > -60 && pt.x < size.x + 60 && pt.y > -20 && pt.y < size.y + 20) {
+              ctx.fillStyle = '#94A3B8';
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#64748B';
+              ctx.fillText(t.name, pt.x + 5, pt.y + 3);
+            }
+          });
+
+          ctx.fillStyle = 'rgba(100, 116, 139, 0.55)';
+          ctx.font = '9px monospace';
+          ctx.fillText(`${tileLatN.toFixed(2)}°N ${tileLonW.toFixed(2)}°E`, 6, 12);
+
+          return tile;
+        }
+      });
+      return new LocalGisGrid({ attribution: '' });
+    }
+
+    function renderFallbackSvgMap(container, places, plans, apiaries, affectedIds) {
+      const w = 900, h = 480, pad = 55;
+      const pts = [];
+      places.forEach(pl => parseWktPolygon(pl.polygon_wkt).forEach(c => pts.push(c)));
+      apiaries.forEach(a => pts.push([a.latitude, a.longitude]));
+      if (!pts.length) pts.push([44.95, 38.86], [45.10, 39.05]);
+
+      const minLat = Math.min(...pts.map(p => p[0])) - 0.03;
+      const maxLat = Math.max(...pts.map(p => p[0])) + 0.03;
+      const minLon = Math.min(...pts.map(p => p[1])) - 0.04;
+      const maxLon = Math.max(...pts.map(p => p[1])) + 0.04;
+
+      const projX = lon => pad + ((lon - minLon) / (maxLon - minLon || 1)) * (w - 2 * pad);
+      const projY = lat => h - pad - ((lat - minLat) / (maxLat - minLat || 1)) * (h - 2 * pad);
+      const kmToPx = (w - 2 * pad) / ((maxLon - minLon) * 111.32 * Math.cos(45 * Math.PI / 180));
+
+      const bColors = { 1: '#DC2626', 2: '#EA580C', 3: '#CA8A04' };
+      let svg = `<svg viewBox="0 0 ${w} ${h}" class="w-full h-full bg-[#F6F4EC]">`;
+      for (let i = 1; i < 6; i++) {
+        svg += `<line x1="0" y1="${(h/6)*i}" x2="${w}" y2="${(h/6)*i}" stroke="#d8e3da" stroke-dasharray="4,4"/>`;
+        svg += `<line x1="${(w/6)*i}" y1="0" x2="${(w/6)*i}" y2="${h}" stroke="#d8e3da" stroke-dasharray="4,4"/>`;
+      }
+
+      plans.forEach(p => {
+        const isDraft = p.status === 'DRAFT';
+        if (isDraft && !state.mapLayerVis.draftBuffers) return;
+        if (!isDraft && !state.mapLayerVis.actualBuffers) return;
+        const pl = places.find(x => x.id === p.place_id);
+        if (!pl) return;
+        const c = getPolygonCentroid(parseWktPolygon(pl.polygon_wkt));
+        const radKm = calculateBufferRadius(p.danger_class, p.application_method);
+        const col = bColors[p.danger_class] || '#2E9E47';
+        svg += `<circle cx="${projX(c[1])}" cy="${projY(c[0])}" r="${radKm * kmToPx}" fill="${col}" fill-opacity="0.14" stroke="${col}" stroke-width="2" ${isDraft ? 'stroke-dasharray="6,6"' : ''}><title>План №${p.code} (${p.pat_name}) — Буфер ${radKm} км</title></circle>`;
+      });
+
+      if (state.mapLayerVis.fields) {
+        places.forEach(pl => {
+          const coords = parseWktPolygon(pl.polygon_wkt);
+          const ptStr = coords.map(c => `${projX(c[1])},${projY(c[0])}`).join(' ');
+          const c = getPolygonCentroid(coords);
+          svg += `<polygon points="${ptStr}" fill="#2E9E47" fill-opacity="0.45" stroke="#1B4322" stroke-width="2"><title>${pl.name} (${pl.crop})</title></polygon>`;
+          svg += `<text x="${projX(c[1])}" y="${projY(c[0])}" text-anchor="middle" font-size="11" font-weight="600" fill="#1B4322">${pl.name}</text>`;
+        });
+      }
+
+      if (state.mapLayerVis.apiaries) {
+        apiaries.forEach(ap => {
+          const inRisk = affectedIds.has(ap.id);
+          const col = inRisk ? '#DC2626' : ap.is_nomadic ? '#7C3AED' : '#2563EB';
+          const cx = projX(ap.longitude), cy = projY(ap.latitude);
+          svg += `<circle cx="${cx}" cy="${cy}" r="${inRisk ? 9 : 6}" fill="${col}" stroke="#fff" stroke-width="2"><title>${ap.owner_name} (${ap.hives_count} семей)</title></circle>`;
+          svg += `<text x="${cx + 10}" y="${cy + 4}" font-size="10" fill="#1F2937">${ap.owner_name.split(' ')[0]}</text>`;
+        });
+      }
+
+      svg += `</svg>`;
+      container.innerHTML = svg;
+    }
+
+    // =========================================================================
+    // 7. VIEW: РЕЕСТР ПЛАНОВ ПРИМЕНЕНИЯ
+    // =========================================================================
+    function getFilteredPlans() {
+      let list = [...db.plans];
+      if (state.planTab !== 'ALL') list = list.filter(p => p.status === state.planTab);
+      if (state.search.trim()) {
+        const q = state.search.toLowerCase();
+        list = list.filter(p => {
+          const pl = db.places.find(x => x.id === p.place_id);
+          return p.code.includes(q) || p.pat_name.toLowerCase().includes(q) ||
+            (pl && pl.name.toLowerCase().includes(q)) || (pl && pl.crop.toLowerCase().includes(q));
+        });
+      }
+      if (state.filters.danger_class) list = list.filter(p => String(p.danger_class) === String(state.filters.danger_class));
+      if (state.filters.method) list = list.filter(p => p.application_method === state.filters.method);
+      if (state.filters.place_id) list = list.filter(p => String(p.place_id) === String(state.filters.place_id));
+
+      list.sort((a, b) => {
+        let va = a[state.sort.field], vb = b[state.sort.field];
+        if (typeof va === 'string') va = va.toLowerCase();
+        if (typeof vb === 'string') vb = vb.toLowerCase();
+        return va < vb ? (state.sort.dir === 'asc' ? -1 : 1) : va > vb ? (state.sort.dir === 'asc' ? 1 : -1) : 0;
+      });
+      return list;
+    }
+
+    function renderPlansRegistry(container) {
+      const filtered = getFilteredPlans();
+      const pageItems = filtered.slice((state.page - 1) * state.pageSize, state.page * state.pageSize);
+      const tabs = [
+        { k: 'ALL', l: 'ВСЕ' }, { k: 'DRAFT', l: 'ЧЕРНОВИК' },
+        { k: 'ACTUAL', l: 'АКТУАЛЬНО' }, { k: 'COMPLETED', l: 'ИСПОЛНЕНО' }
+      ];
+
+      const chips = [];
+      if (state.filters.danger_class) chips.push({ k: 'danger_class', l: `Класс: ${state.filters.danger_class}` });
+      if (state.filters.method) chips.push({ k: 'method', l: `Способ: ${METHOD_LABELS[state.filters.method]}` });
+      if (state.filters.place_id) {
+        const pl = db.places.find(x => String(x.id) === String(state.filters.place_id));
+        chips.push({ k: 'place_id', l: `Поле: ${pl ? pl.name : state.filters.place_id}` });
+      }
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h1 class="text-2xl font-bold text-gray-900">Реестр планов применения</h1>
+          <button onclick="openPlanFormModal()" class="px-4 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white text-sm font-medium shadow-sm transition">+ Создать план применения</button>
+        </div>
+
+        <div class="flex items-center gap-6 border-b border-gray-200 mb-4 text-xs font-semibold">
+          ${tabs.map(t => `
+            <button onclick="state.planTab='${t.k}';state.page=1;render();"
+              class="pb-2.5 border-b-2 transition ${state.planTab === t.k ? 'border-[#2E9E47] text-[#2E9E47]' : 'border-transparent text-gray-500 hover:text-gray-800'}">
+              ${t.l}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 mb-3">
+          <div class="relative flex-1 min-w-[240px]">
+            <svg class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+            <input type="text" value="${state.search}" oninput="state.search=this.value;state.page=1;render();"
+              placeholder="Поиск по коду, наименованию ПАТ, полю или культуре..."
+              class="w-full pl-9 pr-3 py-2 bg-white border border-gray-300 rounded-md text-sm focus:outline-none focus:border-[#2E9E47]" />
+          </div>
+          <button onclick="openFilterDrawer()" class="px-3.5 py-2 bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-[#2E9E47]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
+            </svg>
+            Фильтры
+          </button>
+          <div class="inline-flex rounded-md border border-gray-300 bg-white overflow-hidden">
+            <button onclick="state.viewMode='table';render();" title="Таблица" class="px-2.5 py-2 ${state.viewMode === 'table' ? 'bg-[#2E9E47] text-white' : 'text-gray-600 hover:bg-gray-50'}">☰</button>
+            <button onclick="state.viewMode='cards';render();" title="Карточки" class="px-2.5 py-2 ${state.viewMode === 'cards' ? 'bg-[#2E9E47] text-white' : 'text-gray-600 hover:bg-gray-50'}">⊞</button>
+          </div>
+        </div>
+
+        ${chips.length ? `
+          <div class="flex flex-wrap items-center gap-2 mb-3">
+            ${chips.map(ch => `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-green-300 text-xs text-gray-700">${ch.l} <button onclick="state.filters['${ch.k}']='';render();" class="text-gray-400 hover:text-gray-800">✕</button></span>`).join('')}
+            <button onclick="resetFilters()" class="text-xs text-gray-500 underline hover:text-gray-800 ml-1">Сбросить всё</button>
+          </div>
+        ` : ''}
+
+        ${state.viewMode === 'table' ? renderPlansTable(pageItems) : renderPlansCards(pageItems)}
+        ${renderPaginationFooter(filtered.length)}
+      `;
+    }
+
+    function renderPlansTable(items) {
+      if (!items.length) return `<div class="bg-white rounded-lg border border-gray-200 p-10 text-center text-gray-500 text-sm">Планы применения не найдены.</div>`;
+      return `
+        <div class="bg-white rounded-lg border border-gray-200 overflow-x-auto shadow-sm">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-gray-50 border-b border-gray-200 text-xs font-medium text-gray-500">
+                <th class="py-3 px-4 cursor-pointer" onclick="toggleSort('status')">Статус ↕</th>
+                <th class="py-3 px-4 cursor-pointer" onclick="toggleSort('code')">Код ↕</th>
+                <th class="py-3 px-4 cursor-pointer" onclick="toggleSort('pat_name')">ПАТ ↕</th>
+                <th class="py-3 px-4">Место применения / Культура</th>
+                <th class="py-3 px-4 cursor-pointer" onclick="toggleSort('planned_start_date')">Период работ ↕</th>
+                <th class="py-3 px-4">Способ / Буфер</th>
+                <th class="py-3 px-4 cursor-pointer" onclick="toggleSort('danger_class')">Класс опасности ↕</th>
+                <th class="py-3 px-4 text-right">Действия</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              ${items.map(p => {
+                const pl = db.places.find(x => x.id === p.place_id);
+                const rad = calculateBufferRadius(p.danger_class, p.application_method);
+                const alCount = db.alerts.filter(a => a.plan_id === p.id).length;
+                return `
+                  <tr class="hover:bg-gray-50/80 cursor-pointer" ondblclick="openDetail('plan', ${p.id})">
+                    <td class="py-3 px-4 whitespace-nowrap">${statusBadgeHTML(p.status)}</td>
+                    <td class="py-3 px-4 font-mono text-xs text-gray-600">${p.code}</td>
+                    <td class="py-3 px-4">
+                      <button onclick="openDetail('plan', ${p.id})" class="text-[#2E9E47] hover:underline font-medium text-left">${p.pat_name}</button>
+                      ${alCount ? `<div class="text-[11px] text-red-600 font-medium">Оповещено пасек: ${alCount}</div>` : ''}
+                    </td>
+                    <td class="py-3 px-4">
+                      <div class="font-medium text-gray-800">${pl ? pl.name : '—'}</div>
+                      <div class="text-xs text-gray-500">${pl ? pl.crop : ''}</div>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap text-xs text-gray-700">
+                      ${formatDateRu(p.planned_start_date)} – ${formatDateRu(p.planned_end_date)}
+                      <div class="text-[11px] text-gray-400">Изоляция: ${p.flight_restriction_days} дн.</div>
+                    </td>
+                    <td class="py-3 px-4 text-xs">
+                      <div class="text-gray-800">${METHOD_LABELS[p.application_method]}</div>
+                      <div class="text-gray-500 font-semibold">Радиус: ${rad} км</div>
+                    </td>
+                    <td class="py-3 px-4 whitespace-nowrap">${dangerBadgeHTML(p.danger_class)}</td>
+                    <td class="py-3 px-4 text-right whitespace-nowrap">
+                      <div class="inline-flex items-center gap-1.5">
+                        <button onclick="openDetail('plan', ${p.id})" class="px-2.5 py-1 rounded text-xs border border-gray-200 hover:bg-gray-100 text-gray-700">Открыть</button>
+                        ${p.status === 'DRAFT' ? `<button onclick="confirmPublishPlan(${p.id})" class="px-2.5 py-1 rounded text-xs bg-[#2E9E47] hover:bg-[#258239] text-white font-medium">Опубликовать</button>` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderPlansCards(items) {
+      if (!items.length) return `<div class="bg-white rounded-lg border border-gray-200 p-10 text-center text-gray-500 text-sm">Планы применения не найдены.</div>`;
+      return `
+        <div class="space-y-3">
+          ${items.map(p => {
+            const pl = db.places.find(x => x.id === p.place_id);
+            const rad = calculateBufferRadius(p.danger_class, p.application_method);
+            return `
+              <div class="bg-white rounded-lg border border-gray-200 p-4 shadow-sm hover:border-green-300 transition">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div class="flex items-center gap-2.5 flex-wrap">
+                    <button onclick="openDetail('plan', ${p.id})" class="text-base font-bold text-[#2E9E47] hover:underline">План №${p.code} — ${p.pat_name}</button>
+                    ${statusBadgeHTML(p.status)}
+                    ${dangerBadgeHTML(p.danger_class)}
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button onclick="openDetail('plan', ${p.id})" class="px-3 py-1 rounded text-xs border border-gray-300 hover:bg-gray-50">Подробнее</button>
+                    ${p.status === 'DRAFT' ? `<button onclick="confirmPublishPlan(${p.id})" class="px-3 py-1 rounded text-xs bg-[#2E9E47] text-white font-medium">Опубликовать</button>` : ''}
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs text-gray-600 mt-2">
+                  <div><span class="text-gray-400 block">Место применения</span><span class="font-medium text-gray-800">${pl ? pl.name : '—'}</span></div>
+                  <div><span class="text-gray-400 block">Период работ</span><span class="font-medium text-gray-800">${formatDateRu(p.planned_start_date)} – ${formatDateRu(p.planned_end_date)}</span></div>
+                  <div><span class="text-gray-400 block">Способ применения</span><span class="font-medium text-gray-800">${METHOD_LABELS[p.application_method]}</span></div>
+                  <div><span class="text-gray-400 block">Буферная зона</span><span class="font-bold text-gray-900">${rad} км</span></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 8. VIEW: КАРТОЧКА ПЛАНА ПРИМЕНЕНИЯ (С ЖИВЫМ ПРЕВЬЮ БУФЕРА)
+    // =========================================================================
+    function renderPlanDetail(container, planId) {
+      const plan = db.plans.find(p => p.id === planId);
+      if (!plan) return navigate('plans');
+      const place = db.places.find(x => x.id === plan.place_id);
+      const coords = place ? parseWktPolygon(place.polygon_wkt) : [];
+      const radiusKm = calculateBufferRadius(plan.danger_class, plan.application_method);
+
+      const apiaryEval = db.apiaries.map(ap => {
+        const dist = minDistancePointToPolygonKm(ap.latitude, ap.longitude, coords);
+        return { ...ap, dist, inRisk: dist <= radiusKm };
+      }).sort((a, b) => a.dist - b.dist);
+
+      const inRiskCount = apiaryEval.filter(a => a.inRisk).length;
+      const daysLeft = daysUntil(plan.planned_start_date);
+
+      container.innerHTML = `
+        <div class="bg-white rounded-lg border border-gray-200 p-5 mb-4 shadow-sm">
+          <button onclick="state.detailType=null;render();" class="text-xs text-gray-500 hover:text-gray-900 mb-2 inline-flex items-center gap-1">← Вернуться в реестр планов</button>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-3 flex-wrap">
+                <h1 class="text-xl font-bold text-gray-900">План применения №${plan.code} — ${plan.pat_name}</h1>
+                ${statusBadgeHTML(plan.status)}
+                ${dangerBadgeHTML(plan.danger_class)}
+              </div>
+              <p class="text-xs text-gray-500 mt-1">
+                ${place ? `${place.name} (${place.crop}, ${place.area_ha} га)` : '—'} • Старт через ${daysLeft} дн.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${plan.status !== 'COMPLETED' ? `<button onclick="openPlanFormModal(${plan.id})" class="px-3.5 py-2 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-xs font-medium text-gray-700">Редактировать</button>` : ''}
+              ${plan.status === 'DRAFT' ? `<button onclick="confirmPublishPlan(${plan.id})" class="px-4 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white text-xs font-medium shadow-sm">Опубликовать (расчёт буфера + ЕПГУ)</button>` : ''}
+              ${plan.status === 'ACTUAL' ? `<button onclick="completePlan(${plan.id})" class="px-3.5 py-2 rounded-md bg-gray-700 hover:bg-gray-800 text-white text-xs font-medium">Завершить обработку</button>` : ''}
+              <button onclick="deletePlan(${plan.id})" class="px-3 py-2 rounded-md border border-red-200 text-red-600 hover:bg-red-50 text-xs font-medium">Удалить</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-5 space-y-4">
+            <div class="bg-white rounded-lg border border-gray-200 p-5 shadow-sm">
+              <h2 class="text-sm font-bold text-gray-900 mb-3 pb-2 border-b border-gray-100">Данные о плане применения</h2>
+              <dl class="space-y-2.5 text-xs">
+                <div class="flex justify-between"><dt class="text-gray-500">Код ФГИС «Сатурн»</dt><dd class="font-mono font-semibold">${plan.code}</dd></div>
+                <div class="flex justify-between"><dt class="text-gray-500">Период работ</dt><dd class="font-medium">${formatDateRu(plan.planned_start_date)} – ${formatDateRu(plan.planned_end_date)}</dd></div>
+                <div class="flex justify-between"><dt class="text-gray-500">Срок запрета лёта</dt><dd class="font-medium">${plan.flight_restriction_days} дн.</dd></div>
+                <div class="flex justify-between items-center">
+                  <dt class="text-gray-500">Способ обработки</dt>
+                  <dd class="font-medium">${METHOD_LABELS[plan.application_method]}</dd>
+                </div>
+                <div class="flex justify-between"><dt class="text-gray-500">Расчётный радиус буфера</dt><dd class="font-bold text-[#1B4322] text-sm">${radiusKm} км</dd></div>
+              </dl>
+
+              ${plan.status === 'DRAFT' ? `
+                <div class="mt-4 pt-3 border-t border-gray-100">
+                  <div class="text-[11px] font-semibold text-gray-600 mb-1.5">Быстрый тест модификатора ×1.4 (живое превью буфера):</div>
+                  <div class="grid grid-cols-3 gap-1.5 text-xs">
+                    ${['GROUND', 'AERIAL', 'DRONE'].map(m => `
+                      <button onclick="quickSwitchPlanMethod(${plan.id}, '${m}')"
+                        class="py-1.5 px-2 rounded border text-center font-medium transition ${plan.application_method === m ? 'bg-[#2E9E47] text-white border-[#2E9E47]' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'}">
+                        ${m === 'GROUND' ? 'Наземное' : m === 'AERIAL' ? 'Авиа (×1.4)' : 'БПЛА (×1.4)'}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="bg-white rounded-lg border border-gray-200 p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
+                <h2 class="text-sm font-bold text-gray-900">Анализ пересечений с пасеками</h2>
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold ${inRiskCount ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}">В зоне риска: ${inRiskCount}</span>
+              </div>
+              <div class="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                ${apiaryEval.map(ap => `
+                  <div class="p-2.5 rounded-md border ${ap.inRisk ? 'bg-red-50/70 border-red-200' : 'bg-gray-50 border-gray-100'} text-xs flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-semibold text-gray-900 truncate">${ap.owner_name}</div>
+                      <div class="text-[11px] text-gray-500">${ap.is_nomadic ? 'Кочевая (ЛПХ)' : ap.source} • ${ap.hives_count} семей</div>
+                    </div>
+                    <div class="text-right flex-shrink-0">
+                      <div class="font-mono font-bold ${ap.inRisk ? 'text-red-700' : 'text-gray-600'}">${ap.dist.toFixed(2)} км</div>
+                      <div class="text-[10px] font-semibold ${ap.inRisk ? 'text-red-600' : 'text-green-600'}">${ap.inRisk ? '⚠ В БУФЕРЕ' : '✓ Безопасно'}</div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 bg-white rounded-lg border border-gray-200 p-4 shadow-sm flex flex-col">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-sm font-bold text-gray-900">Карта буферной зоны (${radiusKm} км)</h2>
+              <span class="text-[11px] text-gray-500">Локальная ГИС-подложка</span>
+            </div>
+            <div id="planDetailMap" class="gis-map-box-sm border border-gray-200 flex-1"></div>
+          </div>
+        </div>
+      `;
+
+      requestAnimationFrame(() => initPlanDetailMap('planDetailMap', place, plan, radiusKm, apiaryEval));
+    }
+
+    async function quickSwitchPlanMethod(planId, method) {
+      const p = db.plans.find(x => x.id === planId);
+      if (!p || p.status !== 'DRAFT') return;
+      if (apiState.mode === 'api') {
+        try {
+          await apiRequest(`/api/v1/plans/${planId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ application_method: method })
+          });
+          await syncFromBackend(false);
+        } catch (err) {
+          showRuleErrorModal(`HTTP ${err.status || 400}: Ошибка обновления`, `План №${p.code}`, err.message);
+        }
+        return;
+      }
+      p.application_method = method;
+      saveDB();
+      render();
+    }
+
+    function initPlanDetailMap(elementId, place, plan, radiusKm, apiaryEval) {
+      const el = document.getElementById(elementId);
+      if (!el || !place) return;
+      const coords = parseWktPolygon(place.polygon_wkt);
+      const affectedIds = new Set(apiaryEval.filter(a => a.inRisk).map(a => a.id));
+
+      if (typeof L === 'undefined') {
+        renderFallbackSvgMap(el, [place], [plan], db.apiaries, affectedIds);
+        return;
+      }
+
+      const centroid = getPolygonCentroid(coords);
+      const map = L.map(el, { preferCanvas: true, attributionControl: false }).setView(centroid, 11);
+      maps.detail = map;
+      createLocalGisLayer().addTo(map);
+
+      const bColors = { 1: '#DC2626', 2: '#EA580C', 3: '#CA8A04' };
+      const bColor = bColors[plan.danger_class] || '#2E9E47';
+
+      const circle = L.circle(centroid, {
+        radius: radiusKm * 1000,
+        color: bColor,
+        weight: 2,
+        dashArray: plan.status === 'DRAFT' ? '6, 6' : null,
+        fillColor: bColor,
+        fillOpacity: 0.14
+      }).addTo(map).bindPopup(`<strong>Буферная зона: ${radiusKm} км</strong><br/>Класс опасности: ${plan.danger_class}<br/>Способ: ${METHOD_LABELS[plan.application_method]}`);
+
+      L.polygon(coords, {
+        color: '#1B4322',
+        weight: 2.5,
+        fillColor: '#2E9E47',
+        fillOpacity: 0.45
+      }).addTo(map).bindPopup(`<strong>${place.name}</strong><br/>Культура: ${place.crop}<br/>Площадь: ${place.area_ha} га<br/>Кад. №: ${place.cadastral_number}`);
+
+      apiaryEval.forEach(ap => {
+        const html = ap.inRisk
+          ? `<div class="apiary-risk-wrap"><div class="apiary-risk-pulse"></div><div class="apiary-risk-dot">!</div></div>`
+          : ap.is_nomadic ? `<div class="apiary-nomadic-dot"></div>` : `<div class="apiary-stat-dot"></div>`;
+        const icon = L.divIcon({
+          className: '', html,
+          iconSize: ap.inRisk ? [22, 22] : [14, 14],
+          iconAnchor: ap.inRisk ? [11, 11] : [7, 7]
+        });
+        L.marker([ap.latitude, ap.longitude], { icon }).addTo(map)
+          .bindPopup(`<strong>${ap.owner_name}</strong><br/>Тип: ${ap.is_nomadic ? 'Кочевая (ЛПХ)' : ap.source}<br/>Пчелосемей: ${ap.hives_count}<br/>Расстояние: <b>${ap.dist.toFixed(2)} км</b><br/>${ap.inRisk ? '<span style="color:#DC2626;font-weight:700">⚠ В ЗОНЕ РИСКА</span>' : '<span style="color:#16A34A">✓ Вне зоны риска</span>'}`);
+      });
+
+      setTimeout(() => {
+        map.invalidateSize(true);
+        map.fitBounds(circle.getBounds().pad(0.25));
+      }, 120);
+      setTimeout(() => map.invalidateSize(true), 350);
+    }
+
+    // =========================================================================
+    // 9. VIEW: МЕСТА ПРИМЕНЕНИЯ (ЕФГИС ЗСН)
+    // =========================================================================
+    function renderPlacesRegistry(container) {
+      const list = db.places.filter(p => !state.search.trim() ||
+        p.name.toLowerCase().includes(state.search.toLowerCase()) ||
+        p.cadastral_number.includes(state.search) ||
+        p.crop.toLowerCase().includes(state.search.toLowerCase()));
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h1 class="text-2xl font-bold text-gray-900">Реестр мест применения (ЕФГИС ЗСН)</h1>
+          <div class="flex items-center gap-2">
+            <button onclick="showToast('Кэш ЕФГИС ЗСН актуализирован (${db.places.length} полигонов)', 'info')" class="px-3.5 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white text-sm font-medium">Обновить из ЕФГИС ЗСН</button>
+            <button onclick="openPlaceFormModal()" class="px-3.5 py-2 rounded-md border border-[#2E9E47] text-[#2E9E47] bg-white hover:bg-green-50 text-sm font-medium">+ Создать место</button>
+          </div>
+        </div>
+        <div class="mb-4">
+          <input type="text" value="${state.search}" oninput="state.search=this.value;render();" placeholder="Поиск по названию, кадастровому номеру или культуре..." class="w-full max-w-xl px-3.5 py-2 bg-white border border-gray-300 rounded-md text-sm focus:outline-none focus:border-[#2E9E47]" />
+        </div>
+        <div class="bg-white rounded-lg border border-gray-200 overflow-x-auto shadow-sm">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-gray-50 border-b border-gray-200 text-xs font-medium text-gray-500">
+                <th class="py-3 px-4">ID</th>
+                <th class="py-3 px-4">Статус</th>
+                <th class="py-3 px-4">Наименование</th>
+                <th class="py-3 px-4">Культура</th>
+                <th class="py-3 px-4">Площадь (га)</th>
+                <th class="py-3 px-4">Кадастровый №</th>
+                <th class="py-3 px-4 text-right">Карта</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              ${list.map(pl => `
+                <tr class="hover:bg-gray-50 cursor-pointer" ondblclick="openDetail('place', ${pl.id})">
+                  <td class="py-3 px-4 font-mono text-xs text-gray-500">${pl.id}</td>
+                  <td class="py-3 px-4">${statusBadgeHTML('ACTUAL')}</td>
+                  <td class="py-3 px-4"><button onclick="openDetail('place', ${pl.id})" class="text-[#2E9E47] hover:underline font-medium">${pl.name}</button></td>
+                  <td class="py-3 px-4">${pl.crop}</td>
+                  <td class="py-3 px-4 font-mono text-xs">${pl.area_ha}</td>
+                  <td class="py-3 px-4 font-mono text-xs text-gray-600">${pl.cadastral_number}</td>
+                  <td class="py-3 px-4 text-right"><button onclick="openDetail('place', ${pl.id})" class="px-2.5 py-1 rounded text-xs border border-gray-200 hover:bg-gray-100">Открыть</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        ${renderPaginationFooter(list.length)}
+      `;
+    }
+
+    function renderPlaceDetail(container, placeId) {
+      const place = db.places.find(p => p.id === placeId);
+      if (!place) return navigate('places');
+      const coords = parseWktPolygon(place.polygon_wkt);
+
+      container.innerHTML = `
+        <div class="bg-white rounded-lg border border-gray-200 p-5 mb-4 shadow-sm">
+          <button onclick="state.detailType=null;render();" class="text-xs text-gray-500 hover:text-gray-900 mb-2">← Вернуться в реестр полей</button>
+          <div class="flex items-center gap-3"><h1 class="text-xl font-bold text-gray-900">${place.name}</h1> ${statusBadgeHTML('ACTUAL')}</div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-5 bg-white rounded-lg border border-gray-200 p-5 shadow-sm">
+            <h2 class="text-base font-semibold mb-4 pb-2 border-b border-gray-100">Сведения из ЕФГИС ЗСН</h2>
+            <dl class="space-y-3 text-sm">
+              <div class="flex justify-between"><dt class="text-gray-500">Кадастровый №</dt><dd class="font-mono text-xs">${place.cadastral_number}</dd></div>
+              <div class="flex justify-between"><dt class="text-gray-500">Культура</dt><dd class="font-medium">${place.crop}</dd></div>
+              <div class="flex justify-between"><dt class="text-gray-500">Площадь</dt><dd>${place.area_ha} га</dd></div>
+              <div>
+                <dt class="text-gray-500 mb-1">Полигон WKT (EPSG:4326)</dt>
+                <dd class="font-mono text-[11px] bg-gray-50 p-2 rounded border border-gray-200 break-all">${place.polygon_wkt}</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="lg:col-span-7 bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+            <div id="placeDetailMap" class="gis-map-box-sm border border-gray-200"></div>
+          </div>
+        </div>
+      `;
+
+      requestAnimationFrame(() => {
+        const el = document.getElementById('placeDetailMap');
+        if (!el) return;
+        if (typeof L === 'undefined') {
+          renderFallbackSvgMap(el, [place], [], [], new Set());
+          return;
+        }
+        const map = L.map(el, { preferCanvas: true, attributionControl: false }).setView(getPolygonCentroid(coords), 12);
+        maps.place = map;
+        createLocalGisLayer().addTo(map);
+        const poly = L.polygon(coords, { color: '#1B4322', fillColor: '#2E9E47', fillOpacity: 0.45 })
+          .addTo(map)
+          .bindPopup(`<strong>${place.name}</strong><br/>Культура: ${place.crop}<br/>Кад. №: ${place.cadastral_number}`);
+        setTimeout(() => { map.invalidateSize(true); map.fitBounds(poly.getBounds().pad(0.6)); }, 120);
+        setTimeout(() => map.invalidateSize(true), 350);
+      });
+    }
+
+    // =========================================================================
+    // 10. VIEW: ПАСЕКИ (ВетИС + КОЧЕВЫЕ)
+    // =========================================================================
+    function renderApiariesRegistry(container) {
+      const list = db.apiaries.filter(a => {
+        if (state.apiaryTab === 'STATIONARY' && a.is_nomadic) return false;
+        if (state.apiaryTab === 'NOMADIC' && !a.is_nomadic) return false;
+        if (state.search.trim()) {
+          const q = state.search.toLowerCase();
+          return a.owner_name.toLowerCase().includes(q) || a.owner_snils_mask.includes(q);
+        }
+        return true;
+      });
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h1 class="text-2xl font-bold text-gray-900">Пасеки (ВетИС «Цербер»/«Хорриот» + кочевые)</h1>
+          <button onclick="openApiaryFormModal()" class="px-4 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white text-sm font-medium shadow-sm">+ Добавить кочевую пасеку</button>
+        </div>
+        <div class="flex items-center gap-6 border-b border-gray-200 mb-4 text-xs font-semibold">
+          <button onclick="state.apiaryTab='ALL';render();" class="pb-2.5 border-b-2 ${state.apiaryTab === 'ALL' ? 'border-[#2E9E47] text-[#2E9E47]' : 'border-transparent text-gray-500'}">ВСЕ (${db.apiaries.length})</button>
+          <button onclick="state.apiaryTab='STATIONARY';render();" class="pb-2.5 border-b-2 ${state.apiaryTab === 'STATIONARY' ? 'border-[#2E9E47] text-[#2E9E47]' : 'border-transparent text-gray-500'}">СТАЦИОНАРНЫЕ (ВетИС)</button>
+          <button onclick="state.apiaryTab='NOMADIC';render();" class="pb-2.5 border-b-2 ${state.apiaryTab === 'NOMADIC' ? 'border-[#2E9E47] text-[#2E9E47]' : 'border-transparent text-gray-500'}">КОЧЕВЫЕ (ЛПХ)</button>
+        </div>
+        <div class="mb-4">
+          <input type="text" value="${state.search}" oninput="state.search=this.value;render();" placeholder="Поиск по ФИО владельца или СНИЛС..." class="w-full max-w-xl px-3.5 py-2 bg-white border border-gray-300 rounded-md text-sm focus:outline-none focus:border-[#2E9E47]" />
+        </div>
+        <div class="bg-white rounded-lg border border-gray-200 overflow-x-auto shadow-sm">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-gray-50 border-b border-gray-200 text-xs font-medium text-gray-500">
+                <th class="py-3 px-4">ID</th>
+                <th class="py-3 px-4">Владелец пасеки</th>
+                <th class="py-3 px-4">СНИЛС (маска)</th>
+                <th class="py-3 px-4">Тип / Источник</th>
+                <th class="py-3 px-4">Координаты (EPSG:4326)</th>
+                <th class="py-3 px-4">Пчелосемей</th>
+                <th class="py-3 px-4 text-right">Действия</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              ${list.map(ap => `
+                <tr class="hover:bg-gray-50">
+                  <td class="py-3 px-4 font-mono text-xs text-gray-500">${ap.id}</td>
+                  <td class="py-3 px-4 font-medium text-gray-900">${ap.owner_name}</td>
+                  <td class="py-3 px-4 font-mono text-xs text-gray-600">${ap.owner_snils_mask}</td>
+                  <td class="py-3 px-4 text-xs">
+                    ${ap.is_nomadic
+                      ? '<span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-medium">Кочевая (ЛПХ)</span>'
+                      : `<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-medium">${ap.source}</span>`}
+                  </td>
+                  <td class="py-3 px-4 font-mono text-xs text-gray-600">${ap.latitude.toFixed(4)}, ${ap.longitude.toFixed(4)}</td>
+                  <td class="py-3 px-4 font-semibold">${ap.hives_count}</td>
+                  <td class="py-3 px-4 text-right">
+                    <button onclick="deleteApiary(${ap.id})" class="px-2.5 py-1 rounded text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200">Удалить</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        ${renderPaginationFooter(list.length)}
+      `;
+    }
+
+    // =========================================================================
+    // 11. VIEW: УВЕДОМЛЕНИЯ (RiskAlert / ЕПГУ)
+    // =========================================================================
+    function renderAlertsRegistry(container) {
+      const sorted = [...db.alerts].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      container.innerHTML = `
+        <div class="mb-4">
+          <h1 class="text-2xl font-bold text-gray-900">Журнал уведомлений пчеловодов (RiskAlert / ЕПГУ)</h1>
+          <p class="text-xs text-gray-500 mt-1">Адресные предупреждения, сформированные автоматически при публикации планов применения ПАТ</p>
+        </div>
+        ${!sorted.length ? `<div class="bg-white rounded-lg border border-gray-200 p-10 text-center text-gray-500 text-sm">Уведомлений пока нет. Опубликуйте план применения.</div>` : `
+          <div class="space-y-3">
+            ${sorted.map(al => {
+              const plan = db.plans.find(p => p.id === al.plan_id);
+              const ap = db.apiaries.find(a => a.id === al.apiary_id);
+              return `
+                <div class="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-semibold">ОТПРАВЛЕНО</span>
+                      <span class="text-xs font-mono text-gray-500">#${al.id}</span>
+                      ${plan ? dangerBadgeHTML(plan.danger_class) : ''}
+                      <span class="text-xs text-gray-400">• ${formatDateTimeRu(al.created_at)}</span>
+                    </div>
+                    ${plan ? `<button onclick="openDetail('plan', ${plan.id})" class="text-xs text-[#2E9E47] hover:underline font-medium">План №${plan.code} →</button>` : ''}
+                  </div>
+                  <div class="text-sm font-semibold text-gray-900 mb-1">Получатель: ${ap ? `${ap.owner_name} (${ap.owner_snils_mask})` : `Пасека #${al.apiary_id}`}</div>
+                  <p class="text-xs text-gray-700 bg-gray-50 p-3 rounded border border-gray-100 leading-relaxed">${al.message}</p>
+                  <div class="flex items-center gap-4 mt-2 text-[11px] text-gray-500">
+                    <span>Расстояние до поля: <strong class="text-red-700">${al.distance_km} км</strong></span>
+                    <span>Буфер: <strong>${al.buffer_radius_km} км</strong></span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      `;
+    }
+
+    // =========================================================================
+    // 12. VIEW: ОТЧЕТЫ И РИСКИ + СВОДНАЯ ГИС-КАРТА РЕГИОНА
+    // =========================================================================
+    function renderReportsView(container) {
+      const actualPlans = db.plans.filter(p => p.status === 'ACTUAL');
+      const criticalPlans = db.plans.filter(p => p.status !== 'COMPLETED' && (p.danger_class === 1 || p.application_method === 'AERIAL' || p.application_method === 'DRONE'));
+      const affectedIds = new Set(db.alerts.map(a => a.apiary_id));
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div>
+            <h1 class="text-2xl font-bold text-gray-900">Отчеты и риски (risk-summary)</h1>
+            <p class="text-xs text-gray-500 mt-1">Сводный мониторинг критических угроз для инспектора Россельхознадзора</p>
+          </div>
+          <button onclick="exportRiskCSV()" class="px-4 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white text-sm font-medium shadow-sm flex items-center gap-1.5">
+            ⬇ Экспорт в CSV (risk_summary_saturn.csv)
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
+          <div class="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+            <div class="text-xs text-gray-500">Всего планов</div>
+            <div class="text-2xl font-bold text-gray-900 mt-1">${db.plans.length}</div>
+          </div>
+          <div class="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+            <div class="text-xs text-gray-500">Актуальных</div>
+            <div class="text-2xl font-bold text-[#2E9E47] mt-1">${actualPlans.length}</div>
+          </div>
+          <div class="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+            <div class="text-xs text-gray-500">Критических (1 кл. / авиа)</div>
+            <div class="text-2xl font-bold text-red-600 mt-1">${criticalPlans.length}</div>
+          </div>
+          <div class="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+            <div class="text-xs text-gray-500">Затронуто пасек</div>
+            <div class="text-2xl font-bold text-orange-600 mt-1">${affectedIds.size} <span class="text-xs font-normal text-gray-400">/ ${db.apiaries.length}</span></div>
+          </div>
+          <div class="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+            <div class="text-xs text-gray-500">Уведомлений ЕПГУ</div>
+            <div class="text-2xl font-bold text-blue-700 mt-1">${db.alerts.length}</div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-lg border border-gray-200 p-4 shadow-sm mb-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div>
+              <h2 class="text-base font-bold text-gray-900">Сводная ГИС-карта региона</h2>
+              <p class="text-[11px] text-gray-500">Полигоны ЕФГИС ЗСН, буферные зоны обработок и пасеки (ВетИС / ЛПХ)</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5 text-xs">
+                <button id="btnBaseLocal" onclick="setRegionalBasemap('local')" class="px-2.5 py-1 rounded ${state.regionalBasemap === 'local' && !state.forceSvgMap ? 'bg-[#2E9E47] text-white font-medium' : 'text-gray-700 hover:bg-gray-200'} transition">Локальная ГИС-карта</button>
+                <button id="btnBaseEsri" onclick="setRegionalBasemap('esri')" class="px-2.5 py-1 rounded ${state.regionalBasemap === 'esri' && !state.forceSvgMap ? 'bg-[#2E9E47] text-white font-medium' : 'text-gray-700 hover:bg-gray-200'} transition">Esri Топокарта (онлайн)</button>
+              </div>
+              <button onclick="fitRegionalMap()" class="px-3 py-1.5 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-xs font-medium text-gray-700">
+                ⌖ Показать весь регион
+              </button>
+              <button onclick="state.forceSvgMap=!state.forceSvgMap;render();" class="px-3 py-1.5 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-xs font-medium text-gray-600">
+                ${state.forceSvgMap ? '🗺 Карта Leaflet' : '📐 Схема SVG'}
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4 mb-3 px-3 py-2 bg-gray-50 rounded-md border border-gray-200 text-xs">
+            <span class="font-semibold text-gray-600">Слои карты:</span>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" ${state.mapLayerVis.fields ? 'checked' : ''} onchange="toggleReportLayer('fields', this.checked)" class="accent-[#2E9E47]" />
+              <span>Поля ЕФГИС ЗСН</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" ${state.mapLayerVis.actualBuffers ? 'checked' : ''} onchange="toggleReportLayer('actualBuffers', this.checked)" class="accent-[#2E9E47]" />
+              <span>Буферные зоны (Актуальные)</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" ${state.mapLayerVis.draftBuffers ? 'checked' : ''} onchange="toggleReportLayer('draftBuffers', this.checked)" class="accent-[#2E9E47]" />
+              <span>Буферные зоны (Черновики)</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" ${state.mapLayerVis.apiaries ? 'checked' : ''} onchange="toggleReportLayer('apiaries', this.checked)" class="accent-[#2E9E47]" />
+              <span>Пасеки (ВетИС и кочевые)</span>
+            </label>
+          </div>
+
+          <div class="relative">
+            <div id="regionalGisMap" class="gis-map-box border border-gray-300"></div>
+            <div class="absolute bottom-3 right-3 z-20 bg-white/95 backdrop-blur-sm border border-gray-200 rounded-lg shadow-md p-2.5 text-[11px] space-y-1 pointer-events-auto">
+              <div class="font-bold text-gray-800 mb-1">Легенда</div>
+              <div class="flex items-center gap-1.5"><span class="w-3 h-2.5 bg-[#2E9E47]/60 border border-[#1B4322] inline-block"></span> Поле ЕФГИС ЗСН</div>
+              <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-600/20 border border-red-600 inline-block"></span> Буфер 1 кл. (5–7 км)</div>
+              <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-orange-500/20 border border-orange-500 inline-block"></span> Буфер 2 кл. (3–4.2 км)</div>
+              <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-yellow-500/20 border border-yellow-600 inline-block"></span> Буфер 3 кл. (1.5–2.1 км)</div>
+              <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-red-600 inline-block"></span> Пасека в зоне риска</div>
+              <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span> Стационарная (ВетИС)</div>
+              <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-600 inline-block"></span> Кочевая (ЛПХ)</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-lg border border-gray-200 p-5 shadow-sm">
+          <h2 class="text-base font-semibold text-gray-900 mb-3">Критические угрозы (1 класс опасности и авиаобработка)</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-gray-50 border-b border-gray-200 text-xs text-gray-500">
+                  <th class="py-2.5 px-3">Статус</th>
+                  <th class="py-2.5 px-3">План / ПАТ</th>
+                  <th class="py-2.5 px-3">Поле / Культура</th>
+                  <th class="py-2.5 px-3">Класс / Способ</th>
+                  <th class="py-2.5 px-3">Буфер</th>
+                  <th class="py-2.5 px-3">Оповещено пасек</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                ${criticalPlans.length ? criticalPlans.map(p => {
+                  const pl = db.places.find(x => x.id === p.place_id);
+                  const rad = calculateBufferRadius(p.danger_class, p.application_method);
+                  const alCount = db.alerts.filter(a => a.plan_id === p.id).length;
+                  return `
+                    <tr class="hover:bg-gray-50">
+                      <td class="py-2.5 px-3">${statusBadgeHTML(p.status)}</td>
+                      <td class="py-2.5 px-3"><button onclick="openDetail('plan', ${p.id})" class="text-[#2E9E47] font-medium hover:underline">№${p.code} ${p.pat_name}</button></td>
+                      <td class="py-2.5 px-3 text-xs">${pl ? `${pl.name} (${pl.crop})` : '—'}</td>
+                      <td class="py-2.5 px-3 text-xs">${dangerBadgeHTML(p.danger_class)} <span class="ml-1 text-gray-600">${METHOD_LABELS[p.application_method]}</span></td>
+                      <td class="py-2.5 px-3 font-semibold text-xs">${rad} км</td>
+                      <td class="py-2.5 px-3 font-bold ${alCount ? 'text-red-600' : 'text-gray-400'}">${alCount}</td>
+                    </tr>
+                  `;
+                }).join('') : `<tr><td colspan="6" class="py-6 text-center text-gray-400 text-xs">Критических угроз не выявлено.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      requestAnimationFrame(() => initRegionalGisMap(affectedIds));
+    }
+
+    function initRegionalGisMap(affectedIds) {
+      const el = document.getElementById('regionalGisMap');
+      if (!el) return;
+
+      if (state.forceSvgMap || typeof L === 'undefined') {
+        renderFallbackSvgMap(el, db.places, db.plans.filter(p => p.status !== 'COMPLETED'), db.apiaries, affectedIds);
+        return;
+      }
+
+      const map = L.map(el, { preferCanvas: true, zoomControl: true, attributionControl: false }).setView([45.035, 38.965], 11);
+      maps.report = map;
+
+      const localBase = createLocalGisLayer();
+      const esriBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: '',
+        maxZoom: 18
+      });
+
+      let esriErrorHandled = false;
+      esriBase.on('tileerror', () => {
+        if (!esriErrorHandled && map.hasLayer(esriBase)) {
+          esriErrorHandled = true;
+          setRegionalBasemap('local');
+          showToast('Онлайн-тайлы Esri недоступны. Выполнен автовозврат на локальную ГИС-подложку.', 'info');
+        }
+      });
+
+      if (state.regionalBasemap === 'esri') esriBase.addTo(map);
+      else localBase.addTo(map);
+
+      const layers = {
+        fields: L.layerGroup(),
+        actualBuffers: L.layerGroup(),
+        draftBuffers: L.layerGroup(),
+        apiaries: L.layerGroup()
+      };
+
+      const allCoords = [];
+
+      db.places.forEach(pl => {
+        const coords = parseWktPolygon(pl.polygon_wkt);
+        if (!coords.length) return;
+        coords.forEach(c => allCoords.push(c));
+        L.polygon(coords, {
+          color: '#1B4322', weight: 2.2, fillColor: '#2E9E47', fillOpacity: 0.42
+        }).bindPopup(`<b>${pl.name}</b><br/>Кадастр: ${pl.cadastral_number}<br/>Культура: ${pl.crop}<br/>Площадь: ${pl.area_ha} га`)
+          .addTo(layers.fields);
+      });
+
+      const bColors = { 1: '#DC2626', 2: '#EA580C', 3: '#CA8A04' };
+      db.plans.forEach(p => {
+        if (p.status === 'COMPLETED') return;
+        const pl = db.places.find(x => x.id === p.place_id);
+        if (!pl) return;
+        const coords = parseWktPolygon(pl.polygon_wkt);
+        const centroid = getPolygonCentroid(coords);
+        const radKm = calculateBufferRadius(p.danger_class, p.application_method);
+        const color = bColors[p.danger_class] || '#2E9E47';
+        const isDraft = p.status === 'DRAFT';
+
+        L.circle(centroid, {
+          radius: radKm * 1000,
+          color: color,
+          weight: 2,
+          dashArray: isDraft ? '6, 6' : null,
+          fillColor: color,
+          fillOpacity: isDraft ? 0.08 : 0.16
+        }).bindPopup(`<b>План №${p.code} (${STATUS_LABELS[p.status]})</b><br/>ПАТ: ${p.pat_name}<br/>Класс: ${p.danger_class} • ${METHOD_LABELS[p.application_method]}<br/>Буфер: <b>${radKm} км</b>`)
+          .addTo(isDraft ? layers.draftBuffers : layers.actualBuffers);
+      });
+
+      db.apiaries.forEach(ap => {
+        allCoords.push([ap.latitude, ap.longitude]);
+        const inRisk = affectedIds.has(ap.id);
+
+        let minDist = Infinity;
+        db.plans.filter(p => p.status !== 'COMPLETED').forEach(p => {
+          const pl = db.places.find(x => x.id === p.place_id);
+          if (pl) {
+            const d = minDistancePointToPolygonKm(ap.latitude, ap.longitude, parseWktPolygon(pl.polygon_wkt));
+            if (d < minDist) minDist = d;
+          }
+        });
+
+        const html = inRisk
+          ? `<div class="apiary-risk-wrap"><div class="apiary-risk-pulse"></div><div class="apiary-risk-dot">!</div></div>`
+          : ap.is_nomadic ? `<div class="apiary-nomadic-dot"></div>` : `<div class="apiary-stat-dot"></div>`;
+
+        const icon = L.divIcon({
+          className: '', html,
+          iconSize: inRisk ? [22, 22] : [14, 14],
+          iconAnchor: inRisk ? [11, 11] : [7, 7]
+        });
+
+        L.marker([ap.latitude, ap.longitude], { icon })
+          .bindPopup(`
+            <b>${ap.owner_name}</b><br/>
+            СНИЛС: ${ap.owner_snils_mask}<br/>
+            Пчелосемей: <b>${ap.hives_count}</b><br/>
+            До ближайшей обработки: <b>${minDist < 900 ? minDist.toFixed(2) + ' км' : '—'}</b><br/>
+            ${inRisk ? '<span style="color:#DC2626;font-weight:700">⚠ В ЗОНЕ РИСКА (ЕПГУ отправлено)</span>' : '<span style="color:#16A34A;font-weight:600">✓ Вне активных зон риска</span>'}
+          `)
+          .addTo(layers.apiaries);
+      });
+
+      Object.keys(layers).forEach(k => {
+        if (state.mapLayerVis[k]) layers[k].addTo(map);
+      });
+
+      const bounds = allCoords.length ? L.latLngBounds(allCoords).pad(0.18) : null;
+      regionalMapCtx = { map, localBase, esriBase, layers, bounds };
+
+      setTimeout(() => {
+        map.invalidateSize(true);
+        if (bounds) map.fitBounds(bounds);
+      }, 150);
+      setTimeout(() => map.invalidateSize(true), 400);
+    }
+
+    function setRegionalBasemap(mode) {
+      state.regionalBasemap = mode;
+      if (state.forceSvgMap) {
+        state.forceSvgMap = false;
+        render();
+        return;
+      }
+      if (!regionalMapCtx) return;
+      const { map, localBase, esriBase } = regionalMapCtx;
+      const btnLocal = document.getElementById('btnBaseLocal');
+      const btnEsri = document.getElementById('btnBaseEsri');
+
+      if (mode === 'esri') {
+        if (map.hasLayer(localBase)) map.removeLayer(localBase);
+        if (!map.hasLayer(esriBase)) esriBase.addTo(map);
+        if (btnEsri) btnEsri.className = 'px-2.5 py-1 rounded bg-[#2E9E47] text-white font-medium transition';
+        if (btnLocal) btnLocal.className = 'px-2.5 py-1 rounded text-gray-700 hover:bg-gray-200 transition';
+      } else {
+        if (map.hasLayer(esriBase)) map.removeLayer(esriBase);
+        if (!map.hasLayer(localBase)) localBase.addTo(map);
+        if (btnLocal) btnLocal.className = 'px-2.5 py-1 rounded bg-[#2E9E47] text-white font-medium transition';
+        if (btnEsri) btnEsri.className = 'px-2.5 py-1 rounded text-gray-700 hover:bg-gray-200 transition';
+      }
+    }
+
+    function toggleReportLayer(key, visible) {
+      state.mapLayerVis[key] = visible;
+      if (state.forceSvgMap || typeof L === 'undefined') {
+        render();
+        return;
+      }
+      if (!regionalMapCtx || !regionalMapCtx.layers[key]) return;
+      const { map, layers } = regionalMapCtx;
+      if (visible) layers[key].addTo(map);
+      else map.removeLayer(layers[key]);
+    }
+
+    function fitRegionalMap() {
+      if (regionalMapCtx && regionalMapCtx.bounds) {
+        regionalMapCtx.map.invalidateSize(true);
+        regionalMapCtx.map.fitBounds(regionalMapCtx.bounds);
+      }
+    }
+
+    async function exportRiskCSV() {
+      if (apiState.mode === 'api') {
+        try {
+          const base = apiState.baseUrl.replace(/\/+$/, '');
+          const res = await fetch(`${base}/api/v1/reports/risk-summary?format=csv`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'risk_summary_saturn.csv';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast('Сводный отчёт risk_summary_saturn.csv выгружен с сервера FastAPI');
+          return;
+        } catch (err) {
+          showToast(`Не удалось выгрузить CSV с сервера (${err.message}), формируем локально`, 'info');
+        }
+      }
+      const headers = ['Код плана', 'Статус', 'ПАТ', 'Класс опасности', 'Способ применения', 'Буфер (км)', 'Поле', 'Культура', 'Начало', 'Окончание', 'Оповещено пасек'];
+      const rows = db.plans.map(p => {
+        const pl = db.places.find(x => x.id === p.place_id);
+        const rad = calculateBufferRadius(p.danger_class, p.application_method);
+        const alCount = db.alerts.filter(a => a.plan_id === p.id).length;
+        return [
+          p.code, STATUS_LABELS[p.status], p.pat_name, p.danger_class,
+          METHOD_LABELS[p.application_method], rad,
+          pl ? pl.name : '', pl ? pl.crop : '',
+          formatDateRu(p.planned_start_date), formatDateRu(p.planned_end_date), alCount
+        ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(';');
+      });
+      const csv = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'risk_summary_saturn.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Сводный отчёт risk_summary_saturn.csv успешно выгружен');
+    }
+
+    // =========================================================================
+    // 13. FORMS & BUSINESS LOGIC ACTIONS (FastAPI + Local Fallback)
+    // =========================================================================
+    function openPlanFormModal(editId = null) {
+      const plan = editId ? db.plans.find(p => p.id === editId) : null;
+      openModal(`
+        <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+          <h3 class="text-base font-semibold text-gray-900">${plan ? `Редактирование плана №${plan.code}` : 'Создание плана применения'}</h3>
+          <button onclick="closeModal()" class="text-gray-400 hover:text-gray-700">✕</button>
+        </div>
+        <form onsubmit="submitPlanForm(event, ${editId || 'null'})" class="p-5 space-y-4 overflow-y-auto text-sm">
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1">Место применения (поле ЕФГИС ЗСН) *</label>
+            <select name="place_id" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+              ${db.places.map(pl => `<option value="${pl.id}" ${plan && plan.place_id === pl.id ? 'selected' : ''}>${pl.name} (${pl.crop})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1">Наименование ПАТ *</label>
+            <input name="pat_name" value="${plan ? plan.pat_name : ''}" placeholder="Например: Каратэ Зеон" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+            <div data-err="pat_name" class="text-xs text-red-600 mt-1 hidden"></div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Класс опасности *</label>
+              <select name="danger_class" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                <option value="1" ${plan && plan.danger_class === 1 ? 'selected' : ''}>1 класс (5.0 км)</option>
+                <option value="2" ${plan && plan.danger_class === 2 ? 'selected' : ''}>2 класс (3.0 км)</option>
+                <option value="3" ${plan && plan.danger_class === 3 ? 'selected' : ''}>3 класс (1.5 км)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Способ применения *</label>
+              <select name="application_method" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                <option value="GROUND" ${plan && plan.application_method === 'GROUND' ? 'selected' : ''}>Наземное (×1.0)</option>
+                <option value="AERIAL" ${plan && plan.application_method === 'AERIAL' ? 'selected' : ''}>Авиаобработка (×1.4)</option>
+                <option value="DRONE" ${plan && plan.application_method === 'DRONE' ? 'selected' : ''}>Обработка БПЛА (×1.4)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Дата начала *</label>
+              <input type="date" name="planned_start_date" value="${plan ? plan.planned_start_date : addDaysISO(7)}" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+              <div data-err="planned_start_date" class="text-xs text-red-600 mt-1 hidden"></div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Дата окончания *</label>
+              <input type="date" name="planned_end_date" value="${plan ? plan.planned_end_date : addDaysISO(9)}" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+              <div data-err="planned_end_date" class="text-xs text-red-600 mt-1 hidden"></div>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1">Срок запрета лёта пчёл (дней) *</label>
+            <input type="number" min="1" max="30" name="flight_restriction_days" value="${plan ? plan.flight_restriction_days : 4}" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+          </div>
+          <div class="pt-3 border-t border-gray-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-md border border-gray-300 text-gray-700">Отменить</button>
+            <button type="submit" class="px-4 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white font-medium">${plan ? 'Сохранить' : 'Сохранить черновик'}</button>
+          </div>
+        </form>
+      `);
+    }
+
+    async function submitPlanForm(e, editId) {
+      e.preventDefault();
+      const form = e.target;
+      const d = Object.fromEntries(new FormData(form).entries());
+      form.querySelectorAll('[data-err]').forEach(el => el.classList.add('hidden'));
+      form.querySelectorAll('input').forEach(el => el.classList.remove('input-error'));
+
+      let valid = true;
+      if (!d.pat_name.trim()) { showFieldError(form, 'pat_name', 'Укажите наименование ПАТ'); valid = false; }
+      if (!d.planned_start_date) { showFieldError(form, 'planned_start_date', 'Укажите дату начала'); valid = false; }
+      if (!d.planned_end_date || d.planned_end_date < d.planned_start_date) { showFieldError(form, 'planned_end_date', 'Дата окончания раньше даты начала'); valid = false; }
+      if (!valid) return;
+
+      const payload = {
+        place_id: Number(d.place_id),
+        pat_name: d.pat_name.trim(),
+        danger_class: Number(d.danger_class),
+        application_method: d.application_method,
+        planned_start_date: d.planned_start_date,
+        planned_end_date: d.planned_end_date,
+        flight_restriction_days: d.flight_restriction_days === '' ? 1 : Number(d.flight_restriction_days)
+      };
+
+      if (apiState.mode === 'api') {
+        try {
+          if (editId) {
+            await apiRequest(`/api/v1/plans/${editId}`, {
+              method: 'PATCH',
+              body: JSON.stringify(payload)
+            });
+            closeModal();
+            showToast('План применения обновлён на сервере');
+          } else {
+            await apiRequest('/api/v1/plans', {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+            closeModal();
+            showToast('Черновик плана создан на сервере');
+          }
+          await syncFromBackend(false);
+        } catch (err) {
+          closeModal();
+          showRuleErrorModal(`HTTP ${err.status || 400}: Запрет на проведение операции`, 'Ответ сервера FastAPI', err.message);
+        }
+        return;
+      }
+
+      const newClass = payload.danger_class;
+      if (editId) {
+        const existing = db.plans.find(p => p.id === editId);
+        if (existing && newClass < existing.danger_class && daysUntil(d.planned_start_date) < 5) {
+          closeModal();
+          showRuleErrorModal(
+            'HTTP 400: Запрет на проведение операции',
+            `План №${existing.code} • Правило 5 дней ФГИС «Сатурн»`,
+            `Повышение класса опасности ПАТ (с ${existing.danger_class} на ${newClass}) запрещено, так как до плановой даты начала работ осталось менее 5 календарных дней (осталось: ${daysUntil(d.planned_start_date)} дн.).`
+          );
+          return;
+        }
+        Object.assign(existing, payload);
+        saveDB(); closeModal(); showToast(`План №${existing.code} обновлён`); render();
+      } else {
+        const np = {
+          id: db.nextIds.plan++, code: String(db.nextIds.planCode++),
+          ...payload,
+          status: 'DRAFT'
+        };
+        db.plans.unshift(np);
+        saveDB(); closeModal(); showToast(`Создан черновик плана №${np.code}`); render();
+      }
+    }
+
+    function confirmPublishPlan(planId) {
+      const p = db.plans.find(x => x.id === planId);
+      if (!p) return;
+      const rad = calculateBufferRadius(p.danger_class, p.application_method);
+      openModal(`
+        <div class="p-6">
+          <h3 class="text-base font-bold text-gray-900">Публикация плана №${p.code}</h3>
+          <p class="text-sm text-gray-600 mt-2">План будет переведён в статус <b>АКТУАЛЬНО</b>. Система рассчитает буферную зону <b>${rad} км</b> и автоматически направит уведомления затронутым пасекам через шлюз ЕПГУ.</p>
+          <div class="mt-5 flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-md border border-gray-300 text-sm">Отменить</button>
+            <button onclick="executePublishPlan(${p.id})" class="px-4 py-2 rounded-md bg-[#2E9E47] hover:bg-[#258239] text-white text-sm font-medium">Опубликовать</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function executePublishPlan(planId) {
+      const p = db.plans.find(x => x.id === planId);
+      if (!p) return;
+
+      if (apiState.mode === 'api') {
+        try {
+          const res = await apiRequest(`/api/v1/plans/${planId}/publish`, { method: 'POST' });
+          closeModal();
+          await syncFromBackend(false);
+          const count = Array.isArray(res) ? res.length : (Array.isArray(res?.alerts) ? res.alerts.length : (res?.alerts_created ?? ''));
+          showToast(`План №${p.code} опубликован через FastAPI!${count !== '' ? ` Сформировано уведомлений: ${count}` : ''}`, 'success');
+        } catch (err) {
+          closeModal();
+          showRuleErrorModal(`HTTP ${err.status || 400}: Ошибка публикации`, `План №${p.code}`, err.message);
+        }
+        return;
+      }
+
+      const pl = db.places.find(x => x.id === p.place_id);
+      if (!pl) return;
+      p.status = 'ACTUAL';
+      const coords = parseWktPolygon(pl.polygon_wkt);
+      const rad = calculateBufferRadius(p.danger_class, p.application_method);
+      let count = 0;
+      db.apiaries.forEach(ap => {
+        const dist = minDistancePointToPolygonKm(ap.latitude, ap.longitude, coords);
+        if (dist <= rad) {
+          db.alerts.unshift({
+            id: db.nextIds.alert++, plan_id: p.id, apiary_id: ap.id,
+            buffer_radius_km: rad, distance_km: Number(dist.toFixed(2)),
+            message: buildAlertMessage(p, pl, dist, rad),
+            status: 'SENT', created_at: new Date().toISOString()
+          });
+          count++;
+        }
+      });
+      saveDB(); closeModal();
+      showToast(`План №${p.code} опубликован! Буфер ${rad} км, отправлено уведомлений: ${count}`, 'success');
+      render();
+    }
+
+    async function completePlan(planId) {
+      const p = db.plans.find(x => x.id === planId);
+      if (!p) return;
+      if (apiState.mode === 'api') {
+        try {
+          await apiRequest(`/api/v1/plans/${planId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'COMPLETED' })
+          });
+          showToast(`План №${p.code} переведён в статус ИСПОЛНЕНО`, 'info');
+          await syncFromBackend(false);
+        } catch (err) {
+          showRuleErrorModal(`HTTP ${err.status || 400}: Ошибка`, `План №${p.code}`, err.message);
+        }
+        return;
+      }
+      p.status = 'COMPLETED'; saveDB(); showToast(`План №${p.code} исполнен`, 'info'); render();
+    }
+
+    async function deletePlan(planId) {
+      const p = db.plans.find(x => x.id === planId);
+      if (!p) return;
+
+      if (apiState.mode === 'api') {
+        try {
+          await apiRequest(`/api/v1/plans/${planId}`, { method: 'DELETE' });
+          state.detailType = null;
+          showToast(`Черновик плана №${p.code} удалён`, 'info');
+          await syncFromBackend(false);
+        } catch (err) {
+          showRuleErrorModal(`HTTP ${err.status || 400}: Удаление запрещено`, `План №${p.code}`, err.message);
+        }
+        return;
+      }
+
+      if (p.status !== 'DRAFT') {
+        showRuleErrorModal('HTTP 400: Удаление запрещено', `План №${p.code}`, 'Удаление плана применения разрешено только в статусе «ЧЕРНОВИК».');
+        return;
+      }
+      db.plans = db.plans.filter(x => x.id !== planId);
+      saveDB(); state.detailType = null; showToast(`Черновик плана №${p.code} удалён`, 'info'); render();
+    }
+
+    function openApiaryFormModal() {
+      openModal(`
+        <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+          <h3 class="text-base font-semibold text-gray-900">Регистрация кочевой пасеки</h3>
+          <button onclick="closeModal()" class="text-gray-400 hover:text-gray-700">✕</button>
+        </div>
+        <form onsubmit="submitApiaryForm(event)" class="p-5 space-y-4 text-sm">
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1">ФИО владельца *</label>
+            <input name="owner_name" placeholder="Иванов Пётр Сергеевич (Кочевая)" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+            <div data-err="owner_name" class="text-xs text-red-600 mt-1 hidden"></div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Широта (-90..90) *</label>
+              <input type="number" step="0.0001" name="latitude" value="45.0500" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+              <div data-err="latitude" class="text-xs text-red-600 mt-1 hidden"></div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Долгота (-180..180) *</label>
+              <input type="number" step="0.0001" name="longitude" value="38.9800" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+              <div data-err="longitude" class="text-xs text-red-600 mt-1 hidden"></div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">Пчелосемей *</label>
+              <input type="number" name="hives_count" value="25" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+              <div data-err="hives_count" class="text-xs text-red-600 mt-1 hidden"></div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">СНИЛС (маска)</label>
+              <input name="owner_snils_mask" value="***-***-555 12" class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+            </div>
+          </div>
+          <div class="pt-3 border-t border-gray-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-md border border-gray-300">Отменить</button>
+            <button type="submit" class="px-4 py-2 rounded-md bg-[#2E9E47] text-white font-medium">Добавить</button>
+          </div>
+        </form>
+      `);
+    }
+
+    async function submitApiaryForm(e) {
+      e.preventDefault();
+      const form = e.target;
+      const d = Object.fromEntries(new FormData(form).entries());
+      form.querySelectorAll('[data-err]').forEach(el => el.classList.add('hidden'));
+      let valid = true;
+      const lat = Number(d.latitude), lon = Number(d.longitude), hives = Number(d.hives_count);
+      if (!d.owner_name.trim()) { showFieldError(form, 'owner_name', 'Обязательное поле'); valid = false; }
+      if (isNaN(lat) || lat < -90 || lat > 90) { showFieldError(form, 'latitude', 'Диапазон -90..90'); valid = false; }
+      if (isNaN(lon) || lon < -180 || lon > 180) { showFieldError(form, 'longitude', 'Диапазон -180..180'); valid = false; }
+      if (isNaN(hives) || hives <= 0) { showFieldError(form, 'hives_count', 'Должно быть > 0'); valid = false; }
+      if (!valid) return;
+
+      const payload = {
+        owner_name: d.owner_name.trim(),
+        owner_snils_mask: d.owner_snils_mask.trim() || '***-***-000 00',
+        latitude: lat,
+        longitude: lon,
+        is_nomadic: true,
+        hives_count: hives
+      };
+
+      if (apiState.mode === 'api') {
+        try {
+          await apiRequest('/api/v1/apiaries', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          closeModal();
+          showToast('Кочевая пасека зарегистрирована на сервере');
+          await syncFromBackend(false);
+        } catch (err) {
+          closeModal();
+          showRuleErrorModal(`HTTP ${err.status || 400}: Ошибка регистрации пасеки`, 'Ответ сервера FastAPI', err.message);
+        }
+        return;
+      }
+
+      db.apiaries.push({
+        id: db.nextIds.apiary++, ...payload, source: 'Кочевая (ЛПХ)'
+      });
+      saveDB(); closeModal(); showToast('Кочевая пасека добавлена'); render();
+    }
+
+    async function deleteApiary(id) {
+      if (apiState.mode === 'api') {
+        try {
+          await apiRequest(`/api/v1/apiaries/${id}`, { method: 'DELETE' });
+          showToast(`Пасека #${id} удалена`, 'info');
+          await syncFromBackend(false);
+        } catch (err) {
+          showRuleErrorModal(`HTTP ${err.status || 400}: Ошибка удаления`, `Пасека #${id}`, err.message);
+        }
+        return;
+      }
+      db.apiaries = db.apiaries.filter(a => a.id !== id);
+      saveDB(); showToast(`Пасека #${id} удалена`, 'info'); render();
+    }
+
+    function openPlaceFormModal() {
+      openModal(`
+        <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+          <h3 class="text-base font-semibold text-gray-900">Добавление места применения</h3>
+          <button onclick="closeModal()" class="text-gray-400 hover:text-gray-700">✕</button>
+        </div>
+        <form onsubmit="submitPlaceForm(event)" class="p-5 space-y-4 text-sm">
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1">Наименование поля *</label>
+            <input name="name" placeholder="Поле №4 «Западное»" class="w-full px-3 py-2 border border-gray-300 rounded-md" required />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-medium text-gray-700 mb-1">Культура *</label><input name="crop" value="Ячмень яровой" class="w-full px-3 py-2 border border-gray-300 rounded-md" required /></div>
+            <div><label class="block text-xs font-medium text-gray-700 mb-1">Площадь (га) *</label><input type="number" step="0.1" name="area_ha" value="95.0" class="w-full px-3 py-2 border border-gray-300 rounded-md" required /></div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1">Кадастровый номер *</label>
+            <input name="cadastral_number" value="23:43:0109002:51" class="w-full px-3 py-2 border border-gray-300 rounded-md" required />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1">Полигон WKT (EPSG:4326) *</label>
+            <textarea name="polygon_wkt" rows="2" class="w-full px-3 py-2 border border-gray-300 rounded-md font-mono text-xs">POLYGON((38.880 45.050, 38.905 45.050, 38.905 45.065, 38.880 45.065, 38.880 45.050))</textarea>
+            <div data-err="polygon_wkt" class="text-xs text-red-600 mt-1 hidden"></div>
+          </div>
+          <div class="pt-3 border-t border-gray-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-md border border-gray-300">Отменить</button>
+            <button type="submit" class="px-4 py-2 rounded-md bg-[#2E9E47] text-white font-medium">Сохранить</button>
+          </div>
+        </form>
+      `);
+    }
+
+    async function submitPlaceForm(e) {
+      e.preventDefault();
+      const form = e.target;
+      const d = Object.fromEntries(new FormData(form).entries());
+      if (parseWktPolygon(d.polygon_wkt).length < 3) {
+        showFieldError(form, 'polygon_wkt', 'Некорректный WKT-полигон (нужно минимум 3 вершины)');
+        return;
+      }
+
+      const payload = {
+        name: d.name.trim(),
+        cadastral_number: d.cadastral_number.trim(),
+        crop: d.crop.trim(),
+        polygon_wkt: d.polygon_wkt.trim()
+      };
+
+      if (apiState.mode === 'api') {
+        try {
+          await apiRequest('/api/v1/places', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          closeModal();
+          showToast('Место применения добавлено на сервер');
+          await syncFromBackend(false);
+        } catch (err) {
+          closeModal();
+          showRuleErrorModal(`HTTP ${err.status || 400}: Ошибка создания места`, 'Ответ сервера FastAPI', err.message);
+        }
+        return;
+      }
+
+      db.places.push({
+        id: db.nextIds.place++, ...payload, area_ha: Number(d.area_ha) || 50, status: 'АКТУАЛЬНО'
+      });
+      saveDB(); closeModal(); showToast('Место применения добавлено'); render();
+    }
+
+    // =========================================================================
+    // 14. FILTER DRAWER, SORT, PAGINATION & RESET
+    // =========================================================================
+    function openFilterDrawer() {
+      document.getElementById('filterDrawerBody').innerHTML = `
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1">Класс опасности</label>
+          <select id="fltDanger" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+            <option value="">Все классы</option>
+            <option value="1" ${state.filters.danger_class === '1' ? 'selected' : ''}>1 класс</option>
+            <option value="2" ${state.filters.danger_class === '2' ? 'selected' : ''}>2 класс</option>
+            <option value="3" ${state.filters.danger_class === '3' ? 'selected' : ''}>3 класс</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1">Способ применения</label>
+          <select id="fltMethod" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+            <option value="">Любой</option>
+            <option value="GROUND" ${state.filters.method === 'GROUND' ? 'selected' : ''}>Наземное</option>
+            <option value="AERIAL" ${state.filters.method === 'AERIAL' ? 'selected' : ''}>Авиаобработка</option>
+            <option value="DRONE" ${state.filters.method === 'DRONE' ? 'selected' : ''}>Обработка БПЛА</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-700 mb-1">Поле (ЕФГИС ЗСН)</label>
+          <select id="fltPlace" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+            <option value="">Все поля</option>
+            ${db.places.map(pl => `<option value="${pl.id}" ${String(state.filters.place_id) === String(pl.id) ? 'selected' : ''}>${pl.name}</option>`).join('')}
+          </select>
+        </div>
+      `;
+      document.getElementById('filterOverlay').classList.remove('hidden');
+      document.getElementById('filterDrawer').classList.remove('hidden');
+    }
+
+    function closeFilterDrawer() {
+      document.getElementById('filterOverlay').classList.add('hidden');
+      document.getElementById('filterDrawer').classList.add('hidden');
+    }
+
+    function applyFiltersFromDrawer() {
+      state.filters.danger_class = document.getElementById('fltDanger').value;
+      state.filters.method = document.getElementById('fltMethod').value;
+      state.filters.place_id = document.getElementById('fltPlace').value;
+      state.page = 1;
+      closeFilterDrawer();
+      render();
+    }
+
+    function resetFilters() {
+      state.filters = { danger_class: '', method: '', place_id: '' };
+      state.search = '';
+      closeFilterDrawer();
+      render();
+    }
+
+    function toggleSort(field) {
+      state.sort.dir = (state.sort.field === field && state.sort.dir === 'asc') ? 'desc' : 'asc';
+      state.sort.field = field;
+      render();
+    }
+
+    function renderPaginationFooter(total) {
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2 mt-4 text-xs text-gray-600">
+          <div class="flex items-center gap-2">
+            <span>Записей:</span>
+            <select onchange="state.pageSize=Number(this.value);state.page=1;render();" class="bg-white border border-gray-300 rounded px-2 py-1">
+              <option value="10" ${state.pageSize === 10 ? 'selected' : ''}>10</option>
+              <option value="20" ${state.pageSize === 20 ? 'selected' : ''}>20</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <span>Кол-во записей: ${total}</span>
+            <span class="w-7 h-7 rounded bg-[#2E9E47] text-white font-semibold flex items-center justify-center">1</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function confirmResetDemo() {
+      openModal(`
+        <div class="p-6">
+          <h3 class="text-base font-bold text-gray-900">Сбросить демонстрационные данные?</h3>
+          <p class="text-sm text-gray-600 mt-2">Будет восстановлен исходный набор записей (3 поля, 5 пасек, 4 плана применения и уведомления ЕПГУ).</p>
+          <div class="mt-5 flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-md border border-gray-300 text-sm">Отменить</button>
+            <button onclick="db=createSeedData();saveDB();closeModal();navigate('plans');showToast('Демо-данные восстановлены','info');" class="px-4 py-2 rounded-md bg-[#2E9E47] text-white text-sm font-medium">Сбросить</button>
+          </div>
+        </div>
+      `);
+    }
+
+    document.addEventListener('click', (e) => {
+      const m = document.getElementById('roleMenu');
+      if (m && !m.classList.contains('hidden') && !e.target.closest('#sidebar')) m.classList.add('hidden');
+    });
+
+    // Boot
+    document.getElementById('roleContextHint').textContent = ROLES[state.role].hint;
+    render();
+    syncFromBackend(false);
+  </script>
+</body>
+</html>
